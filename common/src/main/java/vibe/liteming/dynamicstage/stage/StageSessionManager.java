@@ -1319,8 +1319,7 @@ public final class StageSessionManager {
     }
 
     private static void beginTransfer(ServerPlayer player, StageSession session, boolean entering) {
-        StageTransitionPacket packet = new StageTransitionPacket(UUID.randomUUID(), session.instanceId(), entering,
-                transitionDuration(session), session.clientScene().lodTransition());
+        StageTransitionPacket packet = new StageTransitionPacket(session.instanceId(), entering, transitionDuration(session));
         TRANSFERS.put(player.getUUID(), new StageTransferTicket(packet, System.nanoTime()));
         LOGGER.info("[StageTransition {}] send begin player={} instance={} entering={}",
                 packet.transitionId(), player.getScoreboardName(), session.instanceId(), entering);

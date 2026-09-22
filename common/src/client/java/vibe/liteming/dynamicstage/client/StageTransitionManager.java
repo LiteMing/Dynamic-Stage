@@ -18,8 +18,6 @@ import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import vibe.liteming.dynamicstage.client.lod.VoxyBackdropRuntime;
-import vibe.liteming.dynamicstage.client.lod.StageBackdropEffects;
-import vibe.liteming.dynamicstage.stage.StageClientScene;
 import vibe.liteming.dynamicstage.network.*;
 import vibe.liteming.dynamicstage.world.StageWorlds;
 import java.util.UUID;
@@ -34,7 +32,6 @@ public final class StageTransitionManager {
         clear();
         Minecraft mc = Minecraft.getInstance();
         active = new Transition(packet, System.nanoTime());
-        StageBackdropEffects.beginExternalTransition(packet.transition(), packet.durationTicks(), active.startedNanos);
         // Copy the previous completed frame on the render thread. No world renderer is retained.
         RenderTarget source = mc.getMainRenderTarget();
         try {
@@ -138,7 +135,6 @@ public final class StageTransitionManager {
             t.cancelledAt = System.nanoTime();
             t.targetReady = false;
             t.timeline.cancelFailure();
-            StageBackdropEffects.markExternalTransitionReady(t.cancelledAt);
         }
         if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.displayClientMessage(
                 Component.translatable("message.dynamicstage.transition.cancelled"), false);
@@ -148,7 +144,6 @@ public final class StageTransitionManager {
     public static void clear() {
         Transition t = active;
         active = null;
-        StageBackdropEffects.clearExternalTransition();
         if (t != null && t.frame != null) t.frame.destroyBuffers();
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof StageTransitionScreen) mc.setScreen(null);
@@ -174,7 +169,6 @@ public final class StageTransitionManager {
         long now = System.nanoTime();
         if (t.targetReady && !t.timeline.revealing() && !t.timeline.failed()) {
             t.timeline.targetReady(now); // At least one target frame has now rendered.
-            StageBackdropEffects.markExternalTransitionReady(now);
             LOGGER.info("[StageTransition {}] target frame ready; revealing", t.packet.transitionId());
         }
         if (!t.timeline.revealing() && t.frame != null) copy(t.frame, mc.getMainRenderTarget());
@@ -189,10 +183,14 @@ public final class StageTransitionManager {
         modelView.translate(0, 0, -2000);
         RenderSystem.applyModelViewMatrix();
         try {
-            StageBackdropEffects.State effects = StageBackdropEffects.sample(transitionScene(), 0L, 0.0F);
-            float alpha = Math.max(0.0F, Math.min(1.0F, 1.0F - effects.opacity()));
+            float alpha = t.timeline.alpha(now);
             int width = graphics.guiWidth(), height = graphics.guiHeight();
-            graphics.fill(0, 0, width, height, (int) (alpha * 255F) << 24);
+            graphics.fill(0, 0, width, height, ((int) (alpha * 255F) << 24) | 0x07101C);
+            // Finish motion before synchronous renderer work; the opaque hold is intentionally static.
+            if (!t.timeline.hasPresented()) {
+                int y = (int) ((1F - alpha) * height);
+                graphics.fill(0, y, width, Math.min(height, y + 3), 0xFF6DD6FF);
+            }
             graphics.flush();
             t.timeline.drawn(now);
         } finally {
@@ -200,13 +198,6 @@ public final class StageTransitionManager {
             RenderSystem.applyModelViewMatrix();
             RenderSystem.restoreProjectionMatrix();
         }
-    }
-
-    private static StageClientScene transitionScene() {
-        // The full-screen fade must use only the external timeline. The target
-        // scene's own game-time LOD transition is sampled independently by the
-        // native DH/Voxy compositor and must not multiply this UI alpha.
-        return StageClientScene.defaults(0L, 0L);
     }
 
     private static void copy(RenderTarget source, RenderTarget target) {
@@ -220,14 +211,12 @@ public final class StageTransitionManager {
     private static final class Transition {
         final StageTransitionPacket packet;
         final StageTransitionTimeline timeline;
-        final long startedNanos;
         RenderTarget frame;
         boolean positionReceived;
         boolean targetReady;
         long cancelledAt = -1L;
         Transition(StageTransitionPacket packet, long now) {
             this.packet = packet;
-            this.startedNanos = now;
             timeline = new StageTransitionTimeline(packet.durationTicks(), now);
         }
     }
