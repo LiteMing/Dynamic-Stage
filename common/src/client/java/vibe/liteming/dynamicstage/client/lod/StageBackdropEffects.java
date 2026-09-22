@@ -67,7 +67,7 @@ public final class StageBackdropEffects {
         externalOverride = new ExternalOverride(transition, Math.max(1, ticks), startNanos);
     }
 
-    /** Holds the source frame until the target native LOD has rendered. */
+    /** Keeps the client transition opaque until the target native LOD has rendered. */
     public static void markExternalTransitionReady(long nowNanos) {
         ExternalOverride current = externalOverride;
         if (current != null) current.readyNanos = nowNanos;
