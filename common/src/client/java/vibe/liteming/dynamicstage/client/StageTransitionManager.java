@@ -158,13 +158,6 @@ public final class StageTransitionManager {
     public static void framePresented() {
         Transition t = active;
         if (t != null && t.timeline.presented()) {
-            // The source capture has served its only purpose. Releasing it
-            // here also makes it impossible for a later hold frame to reuse
-            // the old world by accident.
-            if (t.frame != null) {
-                t.frame.destroyBuffers();
-                t.frame = null;
-            }
             LOGGER.info("[StageTransition {}] opaque frame presented; authorizing preparation", t.packet.transitionId());
             send(t, StageTransitionAckPacket.Signal.FRAME_PRESENTED);
         }
@@ -184,13 +177,7 @@ public final class StageTransitionManager {
             StageBackdropEffects.markExternalTransitionReady(now);
             LOGGER.info("[StageTransition {}] target frame ready; revealing", t.packet.transitionId());
         }
-        // The captured source is only part of the opening fade. Once that
-        // frame has reached the display, switch to the dedicated transition
-        // layer. Keeping the capture underneath the hold phase exposes a
-        // frozen source-world frame while Voxy rebuilds the target renderer.
-        if (!t.timeline.hasPresented() && !t.timeline.revealing() && t.frame != null) {
-            copy(t.frame, mc.getMainRenderTarget());
-        }
+        if (!t.timeline.revealing() && t.frame != null) copy(t.frame, mc.getMainRenderTarget());
         mc.getMainRenderTarget().bindWrite(true);
         // GameRenderer has popped its GUI matrix by TAIL. Establish and restore our own.
         RenderSystem.backupProjectionMatrix();
