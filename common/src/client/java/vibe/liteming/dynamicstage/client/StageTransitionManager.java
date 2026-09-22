@@ -32,20 +32,18 @@ public final class StageTransitionManager {
         Minecraft mc = Minecraft.getInstance();
         active = new Transition(packet, System.nanoTime());
         StageBackdropEffects.beginExternalTransition(packet.transition(), packet.durationTicks(), active.startedNanos);
-        // A Screen makes Minecraft skip level rendering. Keep the client in
-        // its normal render path and draw the transition as the final layer.
-        mc.setScreen(null);
+        mc.setScreen(new StageTransitionScreen());
         mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PORTAL_TRIGGER, 0.55F));
         LOGGER.info("[StageTransition {}] begin instance={} entering={} source={}",
                 packet.transitionId(), packet.instanceId(), packet.entering(),
                 mc.level == null ? "null" : mc.level.dimension().location());
     }
 
-    /** Remove vanilla loading screens so the level renderer keeps ticking underneath. */
+    /** Both vanilla screens are replaced, including setLevel's forced ProgressScreen render. */
     public static Screen replaceLoadingScreen(Screen screen) {
         if (active != null && (screen instanceof ProgressScreen || screen instanceof ReceivingLevelScreen)) {
             LOGGER.info("[StageTransition {}] replace {}", active.packet.transitionId(), screen.getClass().getName());
-            return null;
+            return new StageTransitionScreen();
         }
         return screen;
     }
@@ -137,9 +135,7 @@ public final class StageTransitionManager {
         active = null;
         StageBackdropEffects.clearExternalTransition();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen instanceof StageTransitionScreen
-                || mc.screen instanceof ProgressScreen
-                || mc.screen instanceof ReceivingLevelScreen) mc.setScreen(null);
+        if (mc.screen instanceof StageTransitionScreen) mc.setScreen(null);
     }
 
     /** Called after the window buffer swap; this is the only source of FRAME_PRESENTED. */
