@@ -1,5 +1,8 @@
 package vibe.liteming.dynamicstage.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
@@ -21,7 +24,7 @@ import vibe.liteming.dynamicstage.network.*;
 import vibe.liteming.dynamicstage.world.StageWorlds;
 import java.util.UUID;
 
-/** Owns the client-side overlay while Minecraft replaces the level underneath. */
+/** A captured frame owns the display before any LOD mount or dimension transfer is authorized. */
 public final class StageTransitionManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(StageTransitionManager.class);
     private static Transition active;
@@ -32,11 +35,23 @@ public final class StageTransitionManager {
         Minecraft mc = Minecraft.getInstance();
         active = new Transition(packet, System.nanoTime());
         StageBackdropEffects.beginExternalTransition(packet.transition(), packet.durationTicks(), active.startedNanos);
+        // Copy the previous completed frame on the render thread. No world renderer is retained.
+        RenderTarget source = mc.getMainRenderTarget();
+        try {
+            active.frame = new TextureTarget(source.width, source.height, false, Minecraft.ON_OSX);
+            copy(source, active.frame);
+        } catch (RuntimeException error) {
+            LOGGER.warn("[StageTransition {}] frame capture failed; using opaque fallback", packet.transitionId(), error);
+            if (active.frame != null) active.frame.destroyBuffers();
+            active.frame = null;
+        } finally {
+            source.bindWrite(true);
+        }
         mc.setScreen(new StageTransitionScreen());
         mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PORTAL_TRIGGER, 0.55F));
-        LOGGER.info("[StageTransition {}] begin instance={} entering={} source={}",
+        LOGGER.info("[StageTransition {}] begin instance={} entering={} source={} captured={}",
                 packet.transitionId(), packet.instanceId(), packet.entering(),
-                mc.level == null ? "null" : mc.level.dimension().location());
+                mc.level == null ? "null" : mc.level.dimension().location(), active.frame != null);
     }
 
     /** Both vanilla screens are replaced, including setLevel's forced ProgressScreen render. */
@@ -134,6 +149,7 @@ public final class StageTransitionManager {
         Transition t = active;
         active = null;
         StageBackdropEffects.clearExternalTransition();
+        if (t != null && t.frame != null) t.frame.destroyBuffers();
         Minecraft mc = Minecraft.getInstance();
         if (mc.screen instanceof StageTransitionScreen) mc.setScreen(null);
     }
@@ -142,7 +158,14 @@ public final class StageTransitionManager {
     public static void framePresented() {
         Transition t = active;
         if (t != null && t.timeline.presented()) {
-            LOGGER.info("[StageTransition {}] opaque overlay presented; authorizing preparation", t.packet.transitionId());
+            // The source capture has served its only purpose. Releasing it
+            // here also makes it impossible for a later hold frame to reuse
+            // the old world by accident.
+            if (t.frame != null) {
+                t.frame.destroyBuffers();
+                t.frame = null;
+            }
+            LOGGER.info("[StageTransition {}] opaque frame presented; authorizing preparation", t.packet.transitionId());
             send(t, StageTransitionAckPacket.Signal.FRAME_PRESENTED);
         }
     }
@@ -160,6 +183,13 @@ public final class StageTransitionManager {
             t.timeline.targetReady(now); // At least one target frame has now rendered.
             StageBackdropEffects.markExternalTransitionReady(now);
             LOGGER.info("[StageTransition {}] target frame ready; revealing", t.packet.transitionId());
+        }
+        // The captured source is only part of the opening fade. Once that
+        // frame has reached the display, switch to the dedicated transition
+        // layer. Keeping the capture underneath the hold phase exposes a
+        // frozen source-world frame while Voxy rebuilds the target renderer.
+        if (!t.timeline.hasPresented() && !t.timeline.revealing() && t.frame != null) {
+            copy(t.frame, mc.getMainRenderTarget());
         }
         mc.getMainRenderTarget().bindWrite(true);
         // GameRenderer has popped its GUI matrix by TAIL. Establish and restore our own.
@@ -192,10 +222,19 @@ public final class StageTransitionManager {
         return StageClientScene.defaults(0L, 0L);
     }
 
+    private static void copy(RenderTarget source, RenderTarget target) {
+        GlStateManager._glBindFramebuffer(36008, source.frameBufferId);
+        GlStateManager._glBindFramebuffer(36009, target.frameBufferId);
+        GlStateManager._glBlitFrameBuffer(0, 0, source.width, source.height, 0, 0,
+                target.width, target.height, 16384, 9728);
+        target.bindWrite(true);
+    }
+
     private static final class Transition {
         final StageTransitionPacket packet;
         final StageTransitionTimeline timeline;
         final long startedNanos;
+        RenderTarget frame;
         boolean positionReceived;
         boolean targetReady;
         long cancelledAt = -1L;
