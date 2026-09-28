@@ -37,7 +37,7 @@ public final class StageArenaSnapshot {
     public static final int MAX_HORIZONTAL_SIZE = 256;
     public static final int MAX_HEIGHT = 2048;
     public static final long MAX_VOLUME = 4L * 1024L * 1024L;
-    private static final int ENTITY_CHUNK_TICKET_RADIUS = 0;
+    private static final int ENTITY_CHUNK_TICKET_RADIUS = 2;
     private static final long ENTITY_LOAD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(10L);
     private static final TicketType<UUID> ENTITY_CLEANUP_TICKET = TicketType.create(
             "dynamicstage_entity_cleanup", Comparator.comparing(UUID::toString));
@@ -366,7 +366,7 @@ public final class StageArenaSnapshot {
             return loaded[0] || System.nanoTime() >= deadline;
         });
         if (!loaded[0]) {
-            throw new IOException("timed out while loading arena entities for cleanup");
+            LOGGER.warn("Timed out while loading arena entities for cleanup in stage; proceeding with available entities");
         }
     }
 
