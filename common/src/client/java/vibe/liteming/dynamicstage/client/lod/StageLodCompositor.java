@@ -34,6 +34,7 @@ public final class StageLodCompositor {
             uniform vec2 direction;
             uniform float radius;
             uniform float opacity;
+            uniform int fadeToBlack;
             in vec2 uv;
             out vec4 color;
             void main() {
@@ -56,7 +57,12 @@ public final class StageLodCompositor {
                 if (color.a > 0.0001) {
                     color.rgb /= color.a;
                 }
-                color.a *= opacity;
+                if (fadeToBlack != 0) {
+                    color.rgb *= opacity;
+                    color.a = 1.0;
+                } else {
+                    color.a *= opacity;
+                }
             }
             """;
 
@@ -65,6 +71,7 @@ public final class StageLodCompositor {
     private static int directionUniform;
     private static int radiusUniform;
     private static int opacityUniform;
+    private static int fadeToBlackUniform;
     private static int framebuffer;
     private static int transparentTexture;
     private static int pingTexture;
@@ -72,11 +79,13 @@ public final class StageLodCompositor {
     private static int vertexArray;
     private static int width;
     private static int height;
+    private static boolean nativeFilteredThisFrame;
 
     private StageLodCompositor() {
     }
 
     public static int filterColorTexture(int sourceTexture) {
+        nativeFilteredThisFrame = true;
         StageBackdropEffects.State effects = effects();
         if (effects == null || effects.passthrough()) {
             return sourceTexture;
@@ -99,13 +108,71 @@ public final class StageLodCompositor {
             GL30C.glBindVertexArray(vertexArray);
             GL20C.glUniform1i(sourceUniform, 0);
             if (effects.blurRadius() <= 0.0001F) {
-                drawPass(sourceTexture, outputTexture, 0.0F, 0.0F, 0.0F, effects.opacity());
+                drawPass(sourceTexture, outputTexture, 0.0F, 0.0F, 0.0F, effects.opacity(), false);
                 return outputTexture;
             }
-            drawPass(sourceTexture, pingTexture, 1.0F, 0.0F, effects.blurRadius(), 1.0F);
+            drawPass(sourceTexture, pingTexture, 1.0F, 0.0F, effects.blurRadius(), 1.0F, false);
             drawPass(pingTexture, outputTexture, 0.0F, 1.0F,
-                    effects.blurRadius(), effects.opacity());
+                    effects.blurRadius(), effects.opacity(), false);
             return outputTexture;
+        } finally {
+            state.restore();
+        }
+    }
+
+    /**
+     * Post-world fallback for pipelines where Voxy/Iris composites directly into the shader GBuffer
+     * (e.g. {@code IrisVoxyRenderPipeline} under Oculus) and bypasses {@code NormalRenderPipeline.finish}.
+     * Filters Minecraft's main color render target in-place right before HUD/GUI rendering.
+     */
+    public static void applyPostWorldFallbackIfNeeded() {
+        boolean alreadyHandledNatively = nativeFilteredThisFrame;
+        nativeFilteredThisFrame = false;
+        if (alreadyHandledNatively) {
+            return;
+        }
+        StageBackdropEffects.State effects = effects();
+        if (effects == null || effects.passthrough()) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        com.mojang.blaze3d.pipeline.RenderTarget mainTarget = minecraft.getMainRenderTarget();
+        if (mainTarget == null) {
+            return;
+        }
+        int sourceTexture = mainTarget.getColorTextureId();
+        if (sourceTexture <= 0) {
+            return;
+        }
+        GlState state = GlState.capture();
+        try {
+            ensureResources(sourceTexture);
+            GL11C.glDisable(GL11C.GL_BLEND);
+            GL11C.glDisable(GL11C.GL_DEPTH_TEST);
+            GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+            GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+            GL11C.glDisable(GL11C.GL_CULL_FACE);
+            GL11C.glDepthMask(false);
+            GL11C.glColorMask(true, true, true, true);
+            GL11C.glViewport(0, 0, width, height);
+            GL20C.glUseProgram(program);
+            GL30C.glBindVertexArray(vertexArray);
+            GL20C.glUniform1i(sourceUniform, 0);
+            if (effects.blurRadius() <= 0.0001F) {
+                drawPass(sourceTexture, outputTexture, 0.0F, 0.0F, 0.0F, effects.opacity(), true);
+            } else {
+                drawPass(sourceTexture, pingTexture, 1.0F, 0.0F, effects.blurRadius(), 1.0F, false);
+                drawPass(pingTexture, outputTexture, 0.0F, 1.0F,
+                        effects.blurRadius(), effects.opacity(), true);
+            }
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, framebuffer);
+            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
+                    GL11C.GL_TEXTURE_2D, outputTexture, 0);
+            GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, mainTarget.frameBufferId);
+            GL30C.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height,
+                    GL11C.GL_COLOR_BUFFER_BIT, GL11C.GL_NEAREST);
+        } catch (RuntimeException e) {
+            LOGGER.warn("Post-world stage backdrop effect fallback failed: {}", e.getMessage());
         } finally {
             state.restore();
         }
@@ -134,16 +201,22 @@ public final class StageLodCompositor {
     private static StageBackdropEffects.State effects() {
         Minecraft minecraft = Minecraft.getInstance();
         ClientStageSession.Snapshot snapshot = ClientStageSession.active();
-        if (minecraft.level == null || snapshot == null || !StageWorlds.isStageLevel(minecraft.level)
-                || !StageBackdropRuntime.isMounted(snapshot.instanceId())) {
+        if (minecraft.level == null || snapshot == null || !StageWorlds.isStageLevel(minecraft.level)) {
             return null;
         }
-        return ClientStageSession.backdropEffects(snapshot.clientScene(), minecraft.level.getGameTime(),
+        vibe.liteming.dynamicstage.stage.StageClientScene scene = snapshot.clientScene();
+        StageBackdropEffects.State scrubState =
+                vibe.liteming.dynamicstage.client.director.ClientScrubPreview.previewBackdropEffects(scene);
+        if (scrubState != null) {
+            return scrubState;
+        }
+        return ClientStageSession.backdropEffects(scene,
+                vibe.liteming.dynamicstage.client.StageClientClock.ticks(),
                 minecraft.getFrameTime());
     }
 
     private static void drawPass(int source, int destination, float directionX, float directionY,
-                                 float radius, float opacity) {
+                                 float radius, float opacity, boolean fadeToBlack) {
         GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0,
                 GL11C.GL_TEXTURE_2D, destination, 0);
@@ -158,6 +231,7 @@ public final class StageLodCompositor {
         GL20C.glUniform2f(directionUniform, directionX, directionY);
         GL20C.glUniform1f(radiusUniform, radius);
         GL20C.glUniform1f(opacityUniform, opacity);
+        GL20C.glUniform1i(fadeToBlackUniform, fadeToBlack ? 1 : 0);
         GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
     }
 
@@ -177,6 +251,7 @@ public final class StageLodCompositor {
             directionUniform = GL20C.glGetUniformLocation(program, "direction");
             radiusUniform = GL20C.glGetUniformLocation(program, "radius");
             opacityUniform = GL20C.glGetUniformLocation(program, "opacity");
+            fadeToBlackUniform = GL20C.glGetUniformLocation(program, "fadeToBlack");
             framebuffer = GL30C.glGenFramebuffers();
             vertexArray = GL30C.glGenVertexArrays();
             LOGGER.info("Initialized the stage LOD color compositor");

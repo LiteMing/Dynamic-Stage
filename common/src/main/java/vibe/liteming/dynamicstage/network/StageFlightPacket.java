@@ -6,15 +6,23 @@ import vibe.liteming.dynamicstage.stage.StageSession;
 import vibe.liteming.dynamicstage.stage.StageClientScene;
 
 
-/** S2C authorized CMDCam scene and server-world playback epoch. */
+/** S2C authorized CMDCam scene and server monotonic playback epoch. */
 public record StageFlightPacket(String stageId, String flightHash, long startGameTime,
                                 long durationMillis, byte[] sceneJson,
-                                StageClientScene.Transition transition, int transitionTicks) {
+                                StageClientScene.Transition transition, int transitionTicks,
+                                long serverNow) {
 
     public StageFlightPacket(String stageId, String flightHash, long startGameTime,
                              long durationMillis, byte[] sceneJson) {
         this(stageId, flightHash, startGameTime, durationMillis, sceneJson,
-                StageClientScene.Transition.INSTANT, 0);
+                StageClientScene.Transition.INSTANT, 0, startGameTime);
+    }
+
+    public StageFlightPacket(String stageId, String flightHash, long startGameTime,
+                             long durationMillis, byte[] sceneJson,
+                             StageClientScene.Transition transition, int transitionTicks) {
+        this(stageId, flightHash, startGameTime, durationMillis, sceneJson,
+                transition, transitionTicks, startGameTime);
     }
 
     public StageFlightPacket {
@@ -25,19 +33,20 @@ public record StageFlightPacket(String stageId, String flightHash, long startGam
         }
     }
 
-    public static StageFlightPacket active(StageSession session, byte[] sceneJson) {
+    public static StageFlightPacket active(StageSession session, byte[] sceneJson, long serverNow) {
         return new StageFlightPacket(session.stageId(), session.flightHash(), session.flightStartGameTime(),
-                session.flightDurationMillis(), sceneJson);
+                session.flightDurationMillis(), sceneJson, StageClientScene.Transition.INSTANT, 0, serverNow);
     }
 
     public static StageFlightPacket active(StageSession session, byte[] sceneJson,
-                                           StageClientScene.Transition transition, int transitionTicks) {
+                                           StageClientScene.Transition transition, int transitionTicks,
+                                           long serverNow) {
         return new StageFlightPacket(session.stageId(), session.flightHash(), session.flightStartGameTime(),
-                session.flightDurationMillis(), sceneJson, transition, transitionTicks);
+                session.flightDurationMillis(), sceneJson, transition, transitionTicks, serverNow);
     }
 
     public static StageFlightPacket clear(String stageId, StageClientScene.Transition transition, int transitionTicks) {
-        return new StageFlightPacket(stageId, "", -1L, 0L, new byte[0], transition, transitionTicks);
+        return new StageFlightPacket(stageId, "", -1L, 0L, new byte[0], transition, transitionTicks, 0L);
     }
 
     public boolean active() {
@@ -57,6 +66,7 @@ public record StageFlightPacket(String stageId, String flightHash, long startGam
             buf.writeVarLong(packet.startGameTime);
             buf.writeVarLong(packet.durationMillis);
             buf.writeByteArray(packet.sceneJson);
+            buf.writeVarLong(packet.serverNow);
         }
         buf.writeEnum(packet.transition);
         buf.writeVarInt(packet.transitionTicks);
@@ -67,9 +77,13 @@ public record StageFlightPacket(String stageId, String flightHash, long startGam
         if (!buf.readBoolean()) {
             return clear(stageId, buf.readEnum(StageClientScene.Transition.class), buf.readVarInt());
         }
-        return new StageFlightPacket(stageId, buf.readUtf(64), buf.readVarLong(),
-                buf.readVarLong(), buf.readByteArray(StageFlightCodec.MAX_BYTES),
-                buf.readEnum(StageClientScene.Transition.class), buf.readVarInt());
+        String hash = buf.readUtf(64);
+        long start = buf.readVarLong();
+        long duration = buf.readVarLong();
+        byte[] json = buf.readByteArray(StageFlightCodec.MAX_BYTES);
+        long serverNow = buf.readVarLong();
+        return new StageFlightPacket(stageId, hash, start, duration, json,
+                buf.readEnum(StageClientScene.Transition.class), buf.readVarInt(), serverNow);
     }
 
 }

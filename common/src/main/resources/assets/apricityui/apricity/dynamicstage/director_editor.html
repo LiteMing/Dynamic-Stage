@@ -1,0 +1,1309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="aui-viewport" content="mode=browser,width=1440,user-scalable=true">
+    <meta name="aui-font-mode" content="web">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        input, textarea {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            color: #e8edf5;
+            font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
+            font-size: 12px;
+            overflow: hidden;
+        }
+        .topbar {
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            right: 6px;
+            height: 36px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 10px;
+            overflow: hidden;
+            white-space: nowrap;
+            background: rgba(15, 19, 27, 0.92);
+            border: 1px solid rgba(110, 145, 200, 0.45);
+        }
+        .topbar-group {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .stage-badge {
+            padding: 3px 8px;
+            background: rgba(45, 120, 210, 0.35);
+            border: 1px solid rgba(90, 175, 255, 0.65);
+            color: #bfe2ff;
+            font-weight: bold;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .seg-tabs {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 4px;
+            max-width: 360px;
+            overflow: hidden;
+        }
+        .seg-tabs .btn {
+            padding: 3px 7px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .btn {
+            padding: 4px 9px;
+            background: rgba(36, 44, 58, 0.95);
+            border: 1px solid rgba(115, 138, 172, 0.55);
+            color: #e8edf5;
+            font-size: 12px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .btn:hover {
+            background: rgba(56, 70, 94, 0.98);
+            border-color: #7cc0ff;
+        }
+        .btn-add {
+            background: rgba(24, 134, 88, 0.96);
+            border: 1px solid #59f0b4;
+            color: #ffffff;
+            font-weight: bold;
+        }
+        .btn-add:hover {
+            background: rgba(34, 166, 110, 0.98);
+            border-color: #9effd8;
+        }
+        .btn-primary {
+            background: rgba(38, 102, 184, 0.96);
+            border-color: #7cc4ff;
+            color: #ffffff;
+        }
+        .btn-primary:hover {
+            background: rgba(52, 124, 214, 0.98);
+        }
+        .btn-accent {
+            background: rgba(176, 114, 24, 0.95);
+            border-color: #ffd059;
+            color: #ffffff;
+        }
+        .btn-accent:hover {
+            background: rgba(206, 136, 30, 0.98);
+        }
+        .btn-danger {
+            background: rgba(154, 42, 48, 0.95);
+            border-color: #ff7b82;
+            color: #ffffff;
+        }
+        .btn-danger:hover {
+            background: rgba(185, 52, 60, 0.98);
+        }
+        .btn-tab-active {
+            background: rgba(48, 108, 185, 0.96);
+            border-color: #8fd0ff;
+            color: #ffffff;
+            font-weight: bold;
+        }
+        .tick-readout {
+            padding: 3px 8px;
+            background: rgba(10, 14, 20, 0.9);
+            border: 1px solid rgba(255, 208, 89, 0.55);
+            color: #ffe28a;
+            font-weight: bold;
+        }
+        .inspector {
+            position: absolute;
+            top: 48px;
+            right: 6px;
+            bottom: 186px;
+            width: 352px;
+            display: flex;
+            flex-direction: column;
+            background: rgba(15, 19, 27, 0.90);
+            border: 1px solid rgba(110, 145, 200, 0.45);
+        }
+        .inspector-tabs {
+            display: flex;
+            flex-direction: row;
+            gap: 4px;
+            padding: 6px 8px;
+            border-bottom: 1px solid rgba(110, 145, 200, 0.35);
+            background: rgba(10, 13, 20, 0.80);
+            flex-shrink: 0;
+        }
+        .inspector-tabs .btn {
+            flex: 1;
+            text-align: center;
+            padding: 4px 4px;
+        }
+        .mode-bar {
+            display: flex;
+            flex-direction: row;
+            gap: 4px;
+            flex-shrink: 0;
+            width: 100%;
+        }
+        .mode-bar .btn {
+            flex: 1;
+            text-align: center;
+            padding: 4px 3px;
+            font-size: 11px;
+        }
+        .inspector-body {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 10px 16px 14px 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .pane {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+        }
+        .pane-hidden {
+            display: none;
+        }
+        .section-title {
+            color: #8fd0ff;
+            font-weight: bold;
+            font-size: 12px;
+            margin-top: 4px;
+            padding-bottom: 3px;
+            border-bottom: 1px solid rgba(110, 145, 200, 0.28);
+            flex-shrink: 0;
+        }
+        .row {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            flex-shrink: 0;
+        }
+        .field-row {
+            display: flex;
+            flex-direction: row;
+            align-items: flex-end;
+            gap: 0;
+            width: 100%;
+            flex-shrink: 0;
+        }
+        .row-wrap {
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+        .field {
+            flex: 1 1 0%;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            flex-shrink: 0;
+        }
+        .field-row .field {
+            padding-right: 7px;
+        }
+        .field-row .field:last-child {
+            padding-right: 0;
+        }
+        .field label {
+            display: block;
+            color: #9fb2cc;
+            font-size: 11px;
+            height: 16px;
+            line-height: 16px;
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .field input, .field select {
+            width: 100%;
+            min-width: 0;
+            height: 26px;
+            padding: 2px 6px;
+            background: rgba(10, 14, 21, 0.96);
+            border: 1px solid rgba(110, 140, 180, 0.55);
+            color: #eef4ff;
+            font-size: 12px;
+        }
+        .hint {
+            color: #92a4be;
+            font-size: 11px;
+            line-height: 1.4;
+            flex-shrink: 0;
+        }
+        .status-line {
+            padding: 5px 8px;
+            background: rgba(10, 14, 20, 0.88);
+            border-top: 1px solid rgba(110, 145, 200, 0.30);
+            color: #8ce8b8;
+            font-size: 11px;
+            line-height: 1.35;
+            flex-shrink: 0;
+        }
+        .timeline-dock {
+            position: absolute;
+            left: 6px;
+            right: 6px;
+            bottom: 6px;
+            height: 174px;
+            display: flex;
+            flex-direction: column;
+            background: rgba(14, 18, 26, 0.92);
+            border: 1px solid rgba(110, 145, 200, 0.45);
+        }
+        .scrubber-bar {
+            height: 34px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 6px;
+            padding: 0 8px;
+            background: rgba(10, 13, 20, 0.88);
+            border-bottom: 1px solid rgba(110, 145, 200, 0.35);
+            flex-shrink: 0;
+        }
+        .scrubber-slider {
+            flex: 1;
+            min-width: 120px;
+            height: 18px;
+        }
+        .bar-label {
+            color: #9fb2cc;
+            font-size: 11px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .bar-input {
+            width: 52px;
+            height: 24px;
+            padding: 1px 5px;
+            background: rgba(10, 14, 21, 0.96);
+            border: 1px solid rgba(110, 140, 180, 0.65);
+            color: #eef4ff;
+            font-size: 11px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .clip-move-handle {
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.34);
+            border-right: 1px solid rgba(20, 16, 8, 0.70);
+            color: #161106;
+            font-size: 8px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+        .clip-resize-handle {
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.40);
+            border-left: 1px solid rgba(20, 16, 8, 0.75);
+            color: #161106;
+            font-size: 8px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+        .tracks-wrap {
+            height: 136px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+        .track-toggle-bar {
+            height: 24px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 4px;
+            padding: 0 8px;
+            background: rgba(12, 16, 24, 0.92);
+            border-bottom: 1px solid rgba(90, 118, 155, 0.30);
+            flex-shrink: 0;
+        }
+        .ruler-row {
+            height: 20px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            background: rgba(10, 14, 22, 0.96);
+            border-bottom: 1px solid rgba(110, 145, 200, 0.40);
+            flex-shrink: 0;
+        }
+        .ruler-label {
+            width: 112px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            padding: 0 8px;
+            border-right: 1px solid rgba(110, 145, 200, 0.35);
+            color: #95abc8;
+            font-size: 10px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .ruler-lane {
+            flex: 1;
+            height: 20px;
+            position: relative;
+            overflow: hidden;
+            background: rgba(16, 22, 34, 0.92);
+        }
+        .ruler-mark {
+            position: absolute;
+            top: 2px;
+            font-size: 10px;
+            color: #a9c0df;
+            border-left: 1px solid rgba(140, 175, 225, 0.45);
+            padding-left: 3px;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+        .track-pill {
+            padding: 1px 7px;
+            background: rgba(24, 30, 42, 0.90);
+            border: 1px solid rgba(90, 112, 145, 0.45);
+            color: #7c91b0;
+            font-size: 11px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .track-pill-on {
+            background: rgba(42, 92, 158, 0.92);
+            border-color: #7cc4ff;
+            color: #ffffff;
+            font-weight: bold;
+        }
+        .track-pill-has {
+            border-color: rgba(255, 210, 96, 0.65);
+            color: #d8e5f7;
+        }
+        .track-row {
+            height: 34px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            border-bottom: 1px solid rgba(90, 118, 155, 0.25);
+            flex-shrink: 0;
+        }
+        .zoom-readout {
+            min-width: 44px;
+            text-align: center;
+            padding: 2px 5px;
+            background: rgba(20, 30, 46, 0.92);
+            border: 1px solid rgba(110, 145, 200, 0.40);
+            color: #9ad2ff;
+            font-size: 11px;
+            font-weight: bold;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .pan-slider {
+            flex: 1;
+            min-width: 80px;
+            height: 16px;
+        }
+        .track-row-hidden {
+            display: none;
+        }
+        .track-label {
+            width: 112px;
+            height: 34px;
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 6px 0 8px;
+            background: rgba(10, 14, 21, 0.94);
+            border-right: 1px solid rgba(110, 145, 200, 0.35);
+            color: #c2d4ed;
+            font-size: 11px;
+            font-weight: bold;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .btn-track-add {
+            width: 20px;
+            height: 20px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(24, 134, 88, 0.96);
+            border: 1px solid #59f0b4;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+        .btn-track-add:hover {
+            background: rgba(38, 174, 116, 0.98);
+            border-color: #ffffff;
+        }
+        .clip-trans-badge {
+            position: absolute;
+            top: 0;
+            left: 10px;
+            bottom: 0;
+            padding: 0 4px;
+            display: flex;
+            align-items: center;
+            background: rgba(120, 74, 210, 0.72);
+            border-right: 1px solid rgba(220, 190, 255, 0.65);
+            color: #f4e6ff;
+            font-size: 9px;
+            font-weight: bold;
+            pointer-events: none;
+        }
+        .track-lane {
+            flex: 1;
+            height: 34px;
+            position: relative;
+            background: rgba(20, 26, 38, 0.65);
+            overflow: hidden;
+        }
+        .clip {
+            position: absolute;
+            top: 3px;
+            height: 26px;
+            padding: 0 6px;
+            display: flex;
+            align-items: center;
+            overflow: hidden;
+            white-space: nowrap;
+            font-size: 11px;
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.35);
+        }
+        .clip-flight {
+            background: rgba(212, 138, 22, 0.88);
+            border-color: #ffe078;
+            color: #161106;
+            font-weight: bold;
+        }
+        .clip-music {
+            background: rgba(104, 56, 178, 0.86);
+            border-color: #cda6ff;
+        }
+        .clip-mob {
+            background: rgba(22, 126, 206, 0.88);
+            border-color: #8ad4ff;
+        }
+        .clip-boss {
+            background: rgba(196, 36, 54, 0.90);
+            border-color: #ff98a4;
+        }
+        .clip-objective {
+            background: rgba(214, 82, 24, 0.90);
+            border-color: #ffbd80;
+        }
+        .clip-cue {
+            background: rgba(142, 48, 212, 0.88);
+            border-color: #e0a8ff;
+        }
+        .clip-cmd {
+            background: rgba(28, 152, 74, 0.88);
+            border-color: #8bf5b2;
+        }
+        .clip-trigger {
+            background: rgba(24, 154, 166, 0.72);
+            border-color: #8ff3ff;
+        }
+        .clip-scale {
+            background: rgba(42, 132, 128, 0.88);
+            border-color: #7ef2e4;
+            color: #ffffff;
+        }
+        .clip-boundary {
+            background: rgba(168, 62, 74, 0.86);
+            border-color: #ff9ba6;
+            color: #ffffff;
+        }
+        .clip-backdrop {
+            background: rgba(54, 86, 158, 0.86);
+            border-color: #9dc2ff;
+            color: #ffffff;
+        }
+        .clip-effect {
+            background: rgba(138, 72, 196, 0.88);
+            border-color: #e4b8ff;
+            color: #ffffff;
+            padding-left: 14px;
+        }
+        .clip-flight {
+            padding-left: 14px;
+        }
+        .clip-selected {
+            border: 2px solid #fff066;
+        }
+        .kf-pin {
+            position: absolute;
+            bottom: 0;
+            width: 14px;
+            height: 14px;
+            margin-left: -7px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 16, 28, 0.82);
+            border: 1px solid rgba(126, 228, 255, 0.85);
+            color: #7ee4ff;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .kf-pin:hover {
+            background: rgba(34, 102, 172, 0.96);
+            border-color: #ffffff;
+            color: #ffffff;
+        }
+        .kf-pin-selected {
+            background: #ffea54;
+            border: 1px solid #ffffff;
+            color: #161106;
+        }
+        .kf-marker {
+            position: absolute;
+            top: 4px;
+            width: 22px;
+            height: 24px;
+            margin-left: -11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(20, 26, 38, 0.94);
+            border: 2px solid #ffe478;
+            color: #fff3b0;
+            font-size: 10px;
+            font-weight: bold;
+        }
+        .kf-marker:hover {
+            background: rgba(45, 76, 126, 0.98);
+            border-color: #ffffff;
+        }
+        .kf-marker-selected {
+            background: rgba(20, 162, 198, 0.98);
+            border: 2px solid #ffffff;
+            color: #08141c;
+        }
+        .playhead-rail {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 112px;
+            right: 0;
+            pointer-events: none;
+        }
+        .playhead-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #ffea54;
+            left: 0%;
+        }
+    </style>
+</head>
+<body>
+    <!-- Top Bar -->
+    <div class="topbar">
+        <div class="topbar-group">
+            <div id="stage-badge" class="stage-badge">Stage: -</div>
+            <div id="seg-tabs" class="seg-tabs"></div>
+            <button id="btn-add-seg" class="btn btn-add" type="button">+ 新增幕</button>
+            <button id="btn-del-seg" class="btn btn-danger" type="button">- 删幕</button>
+        </div>
+        <div class="topbar-group">
+            <div id="tick-readout" class="tick-readout">t=0 / 600</div>
+            <button id="btn-play" class="btn btn-primary" type="button">▶ 播放</button>
+            <button id="btn-pause" class="btn" type="button">⏸ 暂停</button>
+            <button id="btn-restart" class="btn" type="button">⏮ 重来</button>
+            <button id="btn-play-here" class="btn btn-accent" type="button">🚀 从此处试玩</button>
+            <button id="btn-gizmo" class="btn" type="button">🎯 3D抓点</button>
+            <button id="btn-close" class="btn btn-danger" type="button">✕ 关闭</button>
+        </div>
+    </div>
+
+    <!-- Right Dock Inspector -->
+    <div id="inspector-dock" class="inspector">
+        <div class="inspector-tabs">
+            <button id="tab-point" class="btn btn-tab-active" type="button">点位</button>
+            <button id="tab-flight" class="btn" type="button">镜头</button>
+            <button id="tab-effect" class="btn" type="button">过渡</button>
+            <button id="tab-music" class="btn" type="button">音乐</button>
+            <button id="tab-stage" class="btn" type="button">舞台</button>
+        </div>
+        <div class="inspector-body">
+            <!-- Tab 1: Event Point Inspector -->
+            <div id="pane-point" class="pane">
+                <div class="row">
+                    <button id="btn-pt-new" class="btn btn-add" type="button">+ 新建点位</button>
+                    <button id="btn-pt-del" class="btn btn-danger" type="button">删除点</button>
+                </div>
+                <div id="pt-preset-bar" class="row row-wrap"></div>
+                <div class="row">
+                    <button id="btn-pt-here" class="btn" type="button">设为视角中心/朝向</button>
+                    <button id="btn-pt-snap-tick" class="btn" type="button">对齐播放头tick</button>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>点位 ID</label>
+                        <input id="pt-id" type="text" value="">
+                    </div>
+                    <div class="field">
+                        <label>事件类型</label>
+                        <select id="pt-kind">
+                            <option value="spawn_entity">刷怪 (spawn_entity)</option>
+                            <option value="cue">脚本/符卡 Cue</option>
+                            <option value="command">指令 (command)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>出现 tick</label>
+                        <input id="pt-tick" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>重复次数</label>
+                        <input id="pt-repeat" type="text" value="1">
+                    </div>
+                    <div class="field">
+                        <label>间隔 tick</label>
+                        <input id="pt-interval" type="text" value="0">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>局部 X</label>
+                        <input id="pt-x" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>局部 Y</label>
+                        <input id="pt-y" type="text" value="6">
+                    </div>
+                    <div class="field">
+                        <label>局部 Z</label>
+                        <input id="pt-z" type="text" value="10">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>朝向 Yaw</label>
+                        <input id="pt-yaw" type="text" value="180">
+                    </div>
+                    <div class="field">
+                        <label>俯仰 Pitch</label>
+                        <input id="pt-pitch" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>角色 Role</label>
+                        <select id="pt-role">
+                            <option value="mob">小怪 (mob)</option>
+                            <option value="boss">Boss</option>
+                            <option value="objective">目标 (objective)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label>实体 ID (spawn_entity)</label>
+                    <input id="pt-entity" type="text" value="minecraft:allay">
+                </div>
+                <div class="field">
+                    <label>Cue ID (如 yh:wave_spell / story:talk)</label>
+                    <input id="pt-cue" type="text" value="">
+                </div>
+                <div class="field">
+                    <label>Payload JSON (Cue 参数)</label>
+                    <input id="pt-payload" type="text" value="{}">
+                </div>
+                <div class="field">
+                    <label>指令 Command (支持 {x} {y} {z} {segment})</label>
+                    <input id="pt-cmd" type="text" value="">
+                </div>
+                <button id="btn-pt-save" class="btn btn-primary" type="button">保存点位修改</button>
+            </div>
+
+            <!-- Tab 2: LOD Flight / CMDCam Inspector (Multi-Clip) -->
+            <div id="pane-flight" class="pane pane-hidden">
+                <div class="section-title">本幕镜头组（切镜转场直接使用下方「切镜转场」设置）</div>
+                <div class="row row-wrap">
+                    <button id="btn-fl-clip-add" class="btn btn-add" type="button">+ 新增镜头段</button>
+                    <button id="btn-fl-clip-del" class="btn btn-danger" type="button">- 删此镜头</button>
+                    <button id="btn-fl-snap-start" class="btn" type="button">起点对齐播放头</button>
+                </div>
+                <div id="fl-clip-list" class="row row-wrap"></div>
+                <div class="mode-bar">
+                    <button id="fl-mode-preset" class="btn btn-tab-active" type="button">预设</button>
+                    <button id="fl-mode-keyframes" class="btn" type="button">关键帧</button>
+                    <button id="fl-mode-library" class="btn" type="button">全局库</button>
+                    <button id="fl-mode-clear" class="btn" type="button">无镜头</button>
+                </div>
+
+                <!-- Shared timing & transition controls -->
+                <div id="fl-sec-common" class="pane">
+                    <div class="field-row">
+                        <div class="field">
+                            <label>起始 tick</label>
+                            <input id="fl-start-tick" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>镜头时长 (秒)</label>
+                            <input id="fl-dur" type="text" value="25">
+                        </div>
+                        <div class="field">
+                            <label>循环 (0/-1)</label>
+                            <input id="fl-loop" type="text" value="0">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <button id="btn-fl-dur-m5" class="btn" type="button">镜头 -5s</button>
+                        <button id="btn-fl-dur-p5" class="btn" type="button">镜头 +5s</button>
+                        <button id="btn-fl-sync-seg" class="btn btn-accent" type="button">镜头=幕长</button>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label>切镜转场</label>
+                            <select id="fl-trans">
+                                <option value="instant">即时 (instant)</option>
+                                <option value="fade">淡入淡出 (fade)</option>
+                                <option value="blur">模糊转场 (blur)</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>转场 ticks</label>
+                            <input id="fl-trans-ticks" type="text" value="16">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mode 1: Built-in Preset -->
+                <div id="fl-sec-preset" class="pane">
+                    <div class="field-row">
+                        <div class="field">
+                            <label>预设类型</label>
+                            <select id="fl-preset">
+                                <option value="forward">向前推进 (forward)</option>
+                                <option value="roll_cruise">侧倾巡航 (roll_cruise)</option>
+                                <option value="ascend">向上拉升 (ascend)</option>
+                                <option value="dive">向下俯冲 (dive)</option>
+                                <option value="orbit">水平盘旋 (orbit)</option>
+                                <option value="sway_hover">呼吸悬停 (sway_hover)</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>速度 / 半径</label>
+                            <input id="fl-mag" type="text" value="10">
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label>方向 Yaw</label>
+                            <input id="fl-yaw" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>俯仰 Pitch</label>
+                            <input id="fl-pitch" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>滚转 Roll</label>
+                            <input id="fl-roll" type="text" value="18">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <button id="btn-fl-save-preset" class="btn btn-primary" type="button">应用预设镜头</button>
+                        <button id="btn-kf-from-preset" class="btn btn-accent" type="button">转为关键帧微调</button>
+                    </div>
+                </div>
+
+                <!-- Mode 2: CMDCam Keyframes -->
+                <div id="fl-sec-keyframes" class="pane pane-hidden">
+                    <div class="field-row">
+                        <div class="field">
+                            <label>插值曲线</label>
+                            <select id="fl-kf-inter">
+                                <option value="hermite">Hermite 平滑</option>
+                                <option value="cubic">Cubic 三次</option>
+                                <option value="linear">Linear 直线</option>
+                                <option value="cosine">Cosine 余弦</option>
+                                <option value="circular">Circular 圆弧</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label>速度计时</label>
+                            <select id="fl-kf-dtiming">
+                                <option value="false">按帧等时</option>
+                                <option value="true">按路径等速</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="section-title">关键帧列表（点击即预览该帧机位）</div>
+                    <div id="fl-kf-list" class="row row-wrap"></div>
+                    <div class="row">
+                        <button id="btn-kf-capture" class="btn btn-add" type="button">+ 在播放头打关键帧</button>
+                        <button id="btn-kf-overwrite" class="btn" type="button">覆盖此帧位置</button>
+                    </div>
+                    <div class="row">
+                        <button id="btn-kf-up" class="btn" type="button">↑ 前移</button>
+                        <button id="btn-kf-down" class="btn" type="button">↓ 后移</button>
+                        <button id="btn-kf-equal-time" class="btn" type="button">均分时</button>
+                        <button id="btn-kf-del" class="btn btn-danger" type="button">- 删帧</button>
+                    </div>
+                    <div id="kf-sel-badge" class="hint">选中帧: #1 · 相对 LOD 锚点偏移，旋转为背景附加倾角</div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label>所在 tick</label>
+                            <input id="kf-tick" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>时间占比 (%)</label>
+                            <input id="kf-pct" type="text" value="0">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <button id="btn-kf-snap-tick" class="btn" type="button">对齐播放头</button>
+                        <button id="btn-kf-tick-m5" class="btn" type="button">-5t</button>
+                        <button id="btn-kf-tick-p5" class="btn" type="button">+5t</button>
+                        <button id="btn-kf-tick-apply" class="btn btn-accent" type="button">设此帧时刻</button>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label>偏移 ΔX</label>
+                            <input id="kf-x" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>偏移 ΔY</label>
+                            <input id="kf-y" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>偏移 ΔZ</label>
+                            <input id="kf-z" type="text" value="0">
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label>ΔYaw</label>
+                            <input id="kf-yaw" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>ΔPitch</label>
+                            <input id="kf-pitch" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>Roll</label>
+                            <input id="kf-roll" type="text" value="0">
+                        </div>
+                        <div class="field">
+                            <label>FOV</label>
+                            <input id="kf-fov" type="text" value="70">
+                        </div>
+                    </div>
+                    <button id="btn-kf-apply" class="btn btn-primary" type="button">应用关键帧与路径</button>
+                    <div class="hint">提示：飞到理想机位点「+ 插入当前机位」即可按 LOD 锚点偏移打点；点击 #1/#2... 自动暂停并定位到该帧实时预览。</div>
+                </div>
+
+                <!-- Mode 3: Global CMDCam Library -->
+                <div id="fl-sec-library" class="pane pane-hidden">
+                    <div class="field">
+                        <label>全局 CMDCam 库文件 (dynamicstage/flights/)</label>
+                        <select id="fl-library"></select>
+                    </div>
+                    <button id="btn-fl-save-library" class="btn btn-primary" type="button">应用全局库镜头</button>
+                    <div class="hint">使用 /dstage flight import 导入外部 CMDCam JSON 后即可在此直接选用。</div>
+                </div>
+
+                <!-- Mode 4: Clear Flight -->
+                <div id="fl-sec-clear" class="pane pane-hidden">
+                    <div class="hint">本幕将停止 LOD 镜头运动，背景保持静止跟随锚点。</div>
+                    <button id="btn-fl-save-clear" class="btn btn-danger" type="button">清除本幕镜头</button>
+                </div>
+            </div>
+
+            <!-- Tab 3: Backdrop Effects (Blur / Fade Out / Fade In) -->
+            <div id="pane-effect" class="pane pane-hidden">
+                <div class="section-title">背景模糊与显隐层（切镜转场请在「镜头」页签设置）</div>
+                <div class="row row-wrap">
+                    <button id="btn-fx-add-blur" class="btn btn-add" type="button">+ 新增背景模糊</button>
+                    <button id="btn-fx-add-fadeout" class="btn btn-add" type="button">+ 淡出隐藏</button>
+                    <button id="btn-fx-add-fadein" class="btn btn-add" type="button">+ 淡入显示</button>
+                </div>
+                <div id="fx-list" class="row row-wrap"></div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>层 ID</label>
+                        <input id="fx-id" type="text" value="">
+                    </div>
+                    <div class="field">
+                        <label>效果类型</label>
+                        <select id="fx-kind">
+                            <option value="blur">背景模糊 (blur)</option>
+                            <option value="fade_out">淡出隐藏 (fade_out)</option>
+                            <option value="fade_in">淡入显示 (fade_in)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>起始 tick</label>
+                        <input id="fx-tick" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>持续 ticks</label>
+                        <input id="fx-dur" type="text" value="80">
+                    </div>
+                    <div class="field">
+                        <label>模糊半径</label>
+                        <input id="fx-blur" type="text" value="12">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>过渡曲线</label>
+                        <select id="fx-trans">
+                            <option value="fade">平滑渐变 (fade)</option>
+                            <option value="blur">模糊转场 (blur)</option>
+                            <option value="instant">即时生效 (instant)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>渐入/出 ticks</label>
+                        <input id="fx-trans-ticks" type="text" value="16">
+                    </div>
+                </div>
+                <div class="row">
+                    <button id="btn-fx-snap-tick" class="btn" type="button">对齐播放头</button>
+                    <button id="btn-fx-save" class="btn btn-primary" type="button">保存过渡层</button>
+                    <button id="btn-fx-del" class="btn btn-danger" type="button">删除此层</button>
+                </div>
+                <div class="hint">提示：在「模糊/过渡」轴上可拖左端 ◀ 调起点、拖右端 ║ 调持续时长；「背景模糊」会自动平滑渐入、保持并在结束时平滑淡回舞台默认模糊度。</div>
+            </div>
+
+            <!-- Tab 4: MBM Music Track Inspector -->
+            <div id="pane-music" class="pane pane-hidden">
+                <div class="section-title">本幕 MBM 歌曲与音乐 CUE</div>
+                <div class="field">
+                    <label>指定歌曲 URL（直链单曲）或 CUE 标识</label>
+                    <input id="mu-cue" type="text" placeholder="https://music.163.com/song?id=... 或 eosd6_boss" value="">
+                </div>
+                <div class="field">
+                    <label>平时标签查询 (非直链时用于 MBM 选曲)</label>
+                    <input id="mu-ambient" type="text" placeholder="如 aggressive^4,!chill" value="">
+                </div>
+                <div class="field">
+                    <label>战斗标签查询 (优先用于 CUE 选曲)</label>
+                    <input id="mu-combat" type="text" placeholder="如 role:remilia^5,aggressive^5" value="">
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>权重 Rank</label>
+                        <input id="mu-rank" type="text" value="60">
+                    </div>
+                    <div class="field">
+                        <label>TTL (ms)</label>
+                        <input id="mu-ttl" type="text" value="120000">
+                    </div>
+                    <div class="field">
+                        <label>淡入淡出 (ms)</label>
+                        <input id="mu-fade" type="text" value="800">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>切幕立即切歌 (switch_on_change)</label>
+                    <select id="mu-switch">
+                        <option value="true">是 (true)</option>
+                        <option value="false">否 (false)</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <button id="btn-mu-save" class="btn btn-primary" type="button">保存并立即试听</button>
+                    <button id="btn-mu-clear" class="btn btn-danger" type="button">清除本幕音乐</button>
+                </div>
+                <div class="hint">① 填 https://... 歌曲链接 = 直接按 STORY_PRIORITY CUE 播放该单曲；② 填普通 CUE 名 + 标签 = 按标签从 MBM 歌单抽歌；③ 留空 CUE 仅填标签 = 走 MBM AUTO 上下文。保存即刻切换试听！</div>
+            </div>
+
+            <!-- Tab 4: Segment & Stage Backdrop Inspector -->
+            <div id="pane-stage" class="pane pane-hidden">
+                <div class="section-title">当前幕 (Segment) 属性</div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>幕显示名</label>
+                        <input id="seg-name" type="text" value="">
+                    </div>
+                    <div class="field">
+                        <label>时长 ticks</label>
+                        <input id="seg-dur" type="text" value="400">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>过段条件</label>
+                        <select id="seg-adv">
+                            <option value="timer">定时结束 (timer)</option>
+                            <option value="cleared">全波清空 (cleared)</option>
+                            <option value="objective_defeated">目标击破 (objective_defeated)</option>
+                            <option value="enter_box">进入触发区 (enter_box)</option>
+                            <option value="signal">外部信号 (signal)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>超时兜底 ticks</label>
+                        <input id="seg-timeout" type="text" value="0">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>下一幕跳转</label>
+                        <select id="seg-next">
+                            <option value="">(顺序下一幕)</option>
+                            <option value="end">结束通关 (end)</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>本幕倍率 (0-8)</label>
+                        <input id="seg-move-scale" type="text" placeholder="留空沿用默认" value="">
+                    </div>
+                </div>
+                <div class="row">
+                    <button id="btn-seg-save" class="btn btn-primary" type="button">保存本幕</button>
+                    <button id="btn-seg-del" class="btn btn-danger" type="button">删除本幕</button>
+                </div>
+
+                <div class="section-title">移动倍率关键帧（平滑过渡 · 独立轴可拖）</div>
+                <div id="sk-list" class="row row-wrap"></div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>节点 tick</label>
+                        <input id="sk-tick" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>倍率 (0-8)</label>
+                        <input id="sk-val" type="text" value="1">
+                    </div>
+                    <div class="field">
+                        <label>过渡曲线</label>
+                        <select id="sk-ease">
+                            <option value="smooth">平滑 (smooth)</option>
+                            <option value="linear">线性 (linear)</option>
+                            <option value="step">阶跃 (step)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row row-wrap">
+                    <button id="btn-sk-add" class="btn btn-add" type="button">+ 打倍率帧</button>
+                    <button id="btn-sk-save" class="btn btn-primary" type="button">保存此帧</button>
+                    <button id="btn-sk-del" class="btn btn-danger" type="button">删此帧</button>
+                </div>
+
+                <div class="section-title">关卡大小与形状 (Boundary · 支持平滑关键帧)</div>
+                <div class="row row-wrap">
+                    <button id="btn-bd-square" class="btn" type="button">方阵 60×60×18</button>
+                    <button id="btn-bd-corridor" class="btn" type="button">长廊 32×96×20</button>
+                    <button id="btn-bd-tower" class="btn" type="button">高空 48×48×48</button>
+                    <button id="btn-bd-boss" class="btn" type="button">Boss场 96×96×32</button>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>宽 W (X)</label>
+                        <input id="bd-w" type="text" value="60">
+                    </div>
+                    <div class="field">
+                        <label>深 D (Z)</label>
+                        <input id="bd-d" type="text" value="60">
+                    </div>
+                    <div class="field">
+                        <label>高 H (Y)</label>
+                        <input id="bd-h" type="text" value="18">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>边界色 HEX</label>
+                        <input id="bd-color" type="text" placeholder="client 或 FF4858" value="client">
+                    </div>
+                    <div class="field">
+                        <label>空气墙</label>
+                        <select id="bd-barrier">
+                            <option value="true">开启</option>
+                            <option value="false">关闭</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>实体限界</label>
+                        <select id="bd-confine">
+                            <option value="true">开启</option>
+                            <option value="false">关闭</option>
+                        </select>
+                    </div>
+                </div>
+                <button id="btn-bd-save" class="btn btn-primary" type="button">应用静态关卡尺寸</button>
+                <div id="bk-list" class="row row-wrap"></div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>边界帧 tick</label>
+                        <input id="bk-tick" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>过渡曲线</label>
+                        <select id="bk-ease">
+                            <option value="smooth">平滑 (smooth)</option>
+                            <option value="linear">线性 (linear)</option>
+                            <option value="step">阶跃 (step)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row row-wrap">
+                    <button id="btn-bk-add" class="btn btn-add" type="button">+ 打边界帧</button>
+                    <button id="btn-bk-save" class="btn btn-primary" type="button">更新边界帧</button>
+                    <button id="btn-bk-del" class="btn btn-danger" type="button">删边界帧</button>
+                </div>
+
+                <div class="section-title">舞台 LOD 背景微调</div>
+                <div id="sc-pack" class="hint">LOD 包: -</div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>锚点 X</label>
+                        <input id="sc-ax" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>锚点 Y</label>
+                        <input id="sc-ay" type="text" value="80">
+                    </div>
+                    <div class="field">
+                        <label>锚点 Z</label>
+                        <input id="sc-az" type="text" value="0">
+                    </div>
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>默认倍率</label>
+                        <input id="sc-move-scale" type="text" value="1">
+                    </div>
+                    <div class="field">
+                        <label>常驻模糊</label>
+                        <input id="sc-blur" type="text" value="0">
+                    </div>
+                    <div class="field">
+                        <label>昼夜时间</label>
+                        <input id="sc-time" type="text" value="6000">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>天空模式</label>
+                    <select id="sc-sky">
+                        <option value="OVERWORLD">主世界 (overworld)</option>
+                        <option value="END">末地 (end)</option>
+                        <option value="OFF">关闭 (off)</option>
+                    </select>
+                </div>
+                <button id="btn-sc-save" class="btn btn-primary" type="button">应用舞台背景</button>
+            </div>
+        </div>
+        <div id="status-line" class="status-line">Ctrl+滚轮缩放 · Shift+滚轮/中键平移 · 表单回车/失焦自动应用 (Ctrl+Z撤销) · Space播停</div>
+    </div>
+
+    <!-- Bottom Multi-Track Timeline Dock -->
+    <div id="timeline-dock" class="timeline-dock">
+        <div class="scrubber-bar">
+            <button id="btn-step-m20" class="btn" type="button">-20t</button>
+            <button id="btn-step-m5" class="btn" type="button">-5t</button>
+            <button id="btn-step-p5" class="btn" type="button">+5t</button>
+            <button id="btn-step-p20" class="btn" type="button">+20t</button>
+            <div class="bar-label">幕长(s)</div>
+            <input id="tb-seg-sec" class="bar-input" type="text" value="30">
+            <button id="btn-zoom-out" class="btn" type="button">🔍-</button>
+            <div id="zoom-readout" class="zoom-readout">100%</div>
+            <button id="btn-zoom-in" class="btn" type="button">🔍+</button>
+            <button id="btn-zoom-fit" class="btn" type="button">全幕</button>
+            <input id="timeline-pan" class="pan-slider" type="range" min="0" max="1000" value="0">
+            <button id="btn-tb-paste" class="btn btn-add" type="button">📋 粘贴</button>
+        </div>
+        <div class="track-toggle-bar">
+            <div class="bar-label">显示轴:</div>
+            <button id="trk-toggle-flight" class="track-pill" type="button">LOD镜头</button>
+            <button id="trk-toggle-effects" class="track-pill" type="button">背景模糊</button>
+            <button id="trk-toggle-music" class="track-pill" type="button">MBM音乐</button>
+            <button id="trk-toggle-spawns" class="track-pill" type="button">刷怪/弹幕</button>
+            <button id="trk-toggle-scripts" class="track-pill" type="button">触发/指令</button>
+            <button id="trk-toggle-scale" class="track-pill" type="button">移动倍率</button>
+            <button id="trk-toggle-boundary" class="track-pill" type="button">关卡边界</button>
+            <button id="trk-toggle-backdrop" class="track-pill" type="button">天空/锚点</button>
+        </div>
+        <div class="ruler-row">
+            <div class="ruler-label">时间标尺 (可拖)</div>
+            <div id="timeline-ruler" class="ruler-lane"></div>
+        </div>
+        <div id="tracks-wrap" class="tracks-wrap">
+            <div id="row-flight" class="track-row">
+                <div class="track-label"><span>LOD 镜头</span><button id="btn-trk-add-flight" class="btn-track-add" type="button">+</button></div>
+                <div id="track-flight" class="track-lane"></div>
+            </div>
+            <div id="row-effects" class="track-row">
+                <div class="track-label"><span>背景模糊</span><button id="btn-trk-add-effects" class="btn-track-add" type="button">+</button></div>
+                <div id="track-effects" class="track-lane"></div>
+            </div>
+            <div id="row-music" class="track-row">
+                <div class="track-label"><span>MBM 音乐</span><button id="btn-trk-add-music" class="btn-track-add" type="button">+</button></div>
+                <div id="track-music" class="track-lane"></div>
+            </div>
+            <div id="row-spawns" class="track-row">
+                <div class="track-label"><span>刷怪/弹幕</span><button id="btn-trk-add-spawns" class="btn-track-add" type="button">+</button></div>
+                <div id="track-spawns" class="track-lane"></div>
+            </div>
+            <div id="row-scripts" class="track-row">
+                <div class="track-label"><span>触发/指令</span><button id="btn-trk-add-scripts" class="btn-track-add" type="button">+</button></div>
+                <div id="track-scripts" class="track-lane"></div>
+            </div>
+            <div id="row-scale" class="track-row">
+                <div class="track-label"><span>移动倍率</span><button id="btn-trk-add-scale" class="btn-track-add" type="button">+</button></div>
+                <div id="track-scale" class="track-lane"></div>
+            </div>
+            <div id="row-boundary" class="track-row">
+                <div class="track-label"><span>关卡边界</span><button id="btn-trk-add-boundary" class="btn-track-add" type="button">+</button></div>
+                <div id="track-boundary" class="track-lane"></div>
+            </div>
+            <div id="row-backdrop" class="track-row">
+                <div class="track-label"><span>天空/锚点</span></div>
+                <div id="track-backdrop" class="track-lane"></div>
+            </div>
+            <div class="playhead-rail">
+                <div id="playhead-line" class="playhead-line"></div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

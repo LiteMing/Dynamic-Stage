@@ -72,10 +72,12 @@ public final class StageTemplateStore {
             throw new IOException("The stage dimension is unavailable");
         }
         CompoundTag arena = StageArenaSnapshot.capture(stageLevel, session.stageOrigin(), session.boundary());
+        StageTemplate existing = load(server, id);
         return new StageTemplate(id, session.lodPackId(), session.lodAnchor(), session.boundary(),
                 session.clientScene(), session.capacity(), instanceMode, lifecyclePolicy,
                 cleanupPolicy, interactionPolicy, flight == null ? new byte[0] : flight.sceneJson(), arena, "",
-                compatibleEntryOffset(load(server, id), session.boundary()), java.util.List.of());
+                compatibleEntryOffset(existing, session.boundary()), java.util.List.of(), true,
+                existing == null ? vibe.liteming.dynamicstage.director.StageDirectorSpec.EMPTY : existing.director());
     }
 
     public static StageTemplate capture(MinecraftServer server, StageSession session,
@@ -90,12 +92,14 @@ public final class StageTemplateStore {
             throw new IOException("The stage dimension is unavailable");
         }
         CompoundTag arena = StageArenaSnapshot.capture(stageLevel, session.stageOrigin(), summary.boundary());
+        StageTemplate existing = load(server, summary.id());
         return new StageTemplate(summary.id(), summary.lodPackId(), summary.lodAnchor(), summary.boundary(),
                 summary.clientScene(), summary.capacity(), summary.instanceMode(), summary.lifecyclePolicy(),
                 summary.cleanupPolicy(), summary.interactionPolicy(),
                 flight == null ? new byte[0] : flight.sceneJson(), arena,
                 flight == null ? "" : summary.flightName(),
-                compatibleEntryOffset(load(server, summary.id()), summary.boundary()), java.util.List.of());
+                compatibleEntryOffset(existing, summary.boundary()), java.util.List.of(), summary.boundaryBarrier(),
+                existing == null ? vibe.liteming.dynamicstage.director.StageDirectorSpec.EMPTY : existing.director());
     }
 
     private static net.minecraft.core.BlockPos compatibleEntryOffset(StageTemplate existing,

@@ -147,6 +147,7 @@ public final class DynamicStageCommands {
                 StageTemplate.InteractionPolicy.ADVENTURE));
         templateName.then(instanceMode);
         templates.then(Commands.literal("save").then(templateName));
+        templates.then(StageDirectorCommands.templateAnchorBranch());
         root.then(templates);
         RequiredArgumentBuilder<CommandSourceStack, Integer> anchorZ =
                 Commands.argument("z", IntegerArgumentType.integer());
@@ -249,6 +250,8 @@ public final class DynamicStageCommands {
                 .requires(source -> source.hasPermission(2));
         flight.then(flightPlayCommand());
         flight.then(flightStopCommand());
+        flight.then(StageDirectorCommands.flightPresetBranch());
+        flight.then(StageDirectorCommands.flightPresetSaveBranch());
         RequiredArgumentBuilder<CommandSourceStack, String> flightScene =
                 Commands.argument("scene", StringArgumentType.greedyString())
                         .suggests(DynamicStageCommands::suggestCMDCamScenes);
@@ -336,6 +339,7 @@ public final class DynamicStageCommands {
                 .then(Commands.literal("on").executes(ctx -> setGuide(ctx.getSource(), true)))
                 .then(Commands.literal("off").executes(ctx -> setGuide(ctx.getSource(), false)))
                 .then(Commands.literal("status").executes(ctx -> guideStatus(ctx.getSource()))));
+        root.then(StageDirectorCommands.directorBranch());
         return root;
     }
 

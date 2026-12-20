@@ -115,6 +115,14 @@ public final class StageSessionData extends SavedData {
         setDirty();
     }
 
+    public void setInstanceConfineEntities(UUID instanceId, boolean confineEntities) {
+        StageInstance existing = instances.get(instanceId);
+        if (existing != null && existing.confineEntities() != confineEntities) {
+            instances.put(instanceId, existing.withConfineEntities(confineEntities));
+            setDirty();
+        }
+    }
+
     public void updateInstanceAnchor(UUID instanceId, net.minecraft.core.BlockPos anchor) {
         boolean changed = false;
         for (StageSession session : List.copyOf(sessions.values())) {

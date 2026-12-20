@@ -51,6 +51,10 @@ public final class VoxyBackdropRuntime {
     public static StageBackdropRuntime.Result mount(ClientStageSession.Snapshot snapshot,
                                                      LodPackRegistry.VoxyPack pack) {
         Mounted previous = mounted;
+        if (!classPresent(VOXY_COMMON)) {
+            LOGGER.warn("Voxy is not installed; entering the stage without its LOD backdrop");
+            return StageBackdropRuntime.Result.unavailable("Voxy is not installed");
+        }
         try {
             verifyVoxyVersion();
             if (previous != null && previous.pack.id().equals(pack.id())) {
@@ -533,6 +537,15 @@ public final class VoxyBackdropRuntime {
         }
         String message = current.getMessage();
         return message == null || message.isBlank() ? current.getClass().getSimpleName() : message;
+    }
+
+    private static boolean classPresent(String name) {
+        try {
+            Class.forName(name, false, VoxyBackdropRuntime.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
     }
 
     private record Mounted(UUID instanceId, LodPackRegistry.VoxyPack pack) {

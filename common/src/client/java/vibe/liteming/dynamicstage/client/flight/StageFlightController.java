@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vibe.liteming.dynamicstage.client.StageClientClock;
 import vibe.liteming.dynamicstage.client.stage.ClientStageSession;
 import vibe.liteming.dynamicstage.client.lod.StageBackdropEffects;
 import vibe.liteming.dynamicstage.flight.StageFlightCodec;
@@ -18,6 +19,7 @@ public final class StageFlightController {
     @Nullable private static Active active;
     @Nullable private static String awaitingSessionHash;
     @Nullable private static Pending pending;
+    @Nullable private static Long previewPauseMillis;
 
     private StageFlightController() {
     }
@@ -44,7 +46,9 @@ public final class StageFlightController {
             if (scene.durationMillis() != packet.durationMillis()) {
                 throw new IllegalArgumentException("flight duration mismatch");
             }
-            Active replacement = new Active(packet.stageId(), packet.flightHash(), packet.startGameTime(),
+            long initialElapsedTicks = packet.serverNow() - packet.startGameTime();
+            long clientStartTick = StageClientClock.ticks() - initialElapsedTicks;
+            Active replacement = new Active(packet.stageId(), packet.flightHash(), clientStartTick,
                     StageFlightPath.parse(scene.json()));
             awaitingSessionHash = packet.flightHash();
             queueTransition(packet, replacement);
@@ -70,7 +74,7 @@ public final class StageFlightController {
                 pending = null;
                 return;
             }
-            if (minecraft.level.getGameTime() >= queued.switchGameTime) {
+            if (StageClientClock.ticks() >= queued.switchGameTime) {
                 active = queued.replacement;
                 pending = null;
             } else {
@@ -88,20 +92,53 @@ public final class StageFlightController {
 
     @Nullable
     public static StageFlightPose currentPose(float partialTick) {
-        Active flight = active;
         Minecraft minecraft = Minecraft.getInstance();
-        if (flight == null || minecraft.level == null || !StageWorlds.isStageLevel(minecraft.level)) {
+        if (minecraft.level == null || !StageWorlds.isStageLevel(minecraft.level)) {
             return null;
         }
-        double elapsedTicks = minecraft.level.getGameTime() - flight.startGameTime
+        StageFlightPose scrubPose = vibe.liteming.dynamicstage.client.director.ClientScrubPreview.previewFlightPose();
+        if (scrubPose != null) {
+            return scrubPose;
+        }
+        Active flight = active;
+        if (flight == null) {
+            return null;
+        }
+        Long frozen = previewPauseMillis;
+        if (frozen != null) {
+            return flight.path.sample(Math.max(0L, frozen));
+        }
+        double elapsedTicks = StageClientClock.ticks() - flight.startGameTime
                 + MthClamp.partialTick(partialTick);
         return flight.path.sample(elapsedTicks * 50.0D);
+    }
+
+    public static void setPreviewPauseMillis(@Nullable Long elapsedMillis) {
+        previewPauseMillis = elapsedMillis == null ? null : Math.max(0L, elapsedMillis);
+    }
+
+    public static java.util.List<StageFlightPose> sampleActivePath(int samples) {
+        Active flight = active;
+        if (flight == null || samples < 2) {
+            return java.util.List.of();
+        }
+        long duration = Math.max(1L, flight.path.durationMillis());
+        java.util.ArrayList<StageFlightPose> poses = new java.util.ArrayList<>(samples);
+        for (int i = 0; i < samples; i++) {
+            double t = (i / (double) (samples - 1)) * duration;
+            StageFlightPose pose = flight.path.sample(t);
+            if (pose != null) {
+                poses.add(pose);
+            }
+        }
+        return poses;
     }
 
     public static void clear() {
         active = null;
         awaitingSessionHash = null;
         pending = null;
+        previewPauseMillis = null;
     }
 
     public static void confirmSession(String flightHash) {
@@ -113,11 +150,10 @@ public final class StageFlightController {
     private static void queueTransition(StageFlightPacket packet, @Nullable Active replacement) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level != null && packet.transitionTicks() > 0) {
-            StageBackdropEffects.beginSwap(packet.transition(), packet.transitionTicks(),
-                    minecraft.level.getGameTime());
+            long now = StageClientClock.ticks();
+            StageBackdropEffects.beginSwap(packet.transition(), packet.transitionTicks(), now);
             int outTicks = Math.max(1, packet.transitionTicks() / 2);
-            pending = new Pending(packet.stageId(), replacement,
-                    minecraft.level.getGameTime() + outTicks);
+            pending = new Pending(packet.stageId(), replacement, now + outTicks);
         } else {
             active = replacement;
             pending = null;

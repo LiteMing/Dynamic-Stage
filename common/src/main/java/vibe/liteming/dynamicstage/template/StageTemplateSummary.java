@@ -63,7 +63,8 @@ public record StageTemplateSummary(String id, ResourceLocation lodPackId, BlockP
         return new StageTemplate(id, lodPackId, lodAnchor, boundary, clientScene, capacity,
                 instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flight, arena,
                 existing == null ? "" : existing.flightName(), compatibleEntryOffset(existing),
-                compatibleStructures(existing), boundaryBarrier);
+                compatibleStructures(existing), boundaryBarrier,
+                existing == null ? vibe.liteming.dynamicstage.director.StageDirectorSpec.EMPTY : existing.director());
     }
 
     public StageTemplate applyTo(StageTemplate existing, byte[] flight, String selectedFlightName) {
@@ -72,7 +73,8 @@ public record StageTemplateSummary(String id, ResourceLocation lodPackId, BlockP
                 instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy,
                 flight == null ? new byte[0] : flight, arena,
                 selectedFlightName == null ? "" : selectedFlightName,
-                compatibleEntryOffset(existing), compatibleStructures(existing), boundaryBarrier);
+                compatibleEntryOffset(existing), compatibleStructures(existing), boundaryBarrier,
+                existing == null ? vibe.liteming.dynamicstage.director.StageDirectorSpec.EMPTY : existing.director());
     }
 
     private CompoundTag compatibleArena(StageTemplate existing) {

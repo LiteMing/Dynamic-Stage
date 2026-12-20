@@ -59,6 +59,19 @@ public record StageBoundary(int width, int depth, int height, int color) {
         );
     }
 
+    /** Clamp a non-player entity cleanly inside the arena with safety margin from barrier blocks. */
+    public Vec3 clampEntity(BlockPos origin, Vec3 position, float entityWidth, float entityHeight) {
+        AABB bounds = bounds(origin);
+        double horizontalMargin = Math.min(Math.max(0.5D, entityWidth * 0.5D + 0.25D),
+                Math.min(width, depth) * 0.25D);
+        double maxY = Math.max(bounds.minY + 0.1D, bounds.maxY - Math.max(0.5D, entityHeight) - 0.15D);
+        return new Vec3(
+                clamp(position.x, bounds.minX + horizontalMargin, bounds.maxX - horizontalMargin),
+                clamp(position.y, bounds.minY + 0.1D, maxY),
+                clamp(position.z, bounds.minZ + horizontalMargin, bounds.maxZ - horizontalMargin)
+        );
+    }
+
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("Width", width);

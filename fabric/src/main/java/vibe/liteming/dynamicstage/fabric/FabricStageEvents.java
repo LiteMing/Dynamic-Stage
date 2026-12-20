@@ -4,13 +4,16 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.world.InteractionResult;
 import vibe.liteming.dynamicstage.command.DynamicStageCommands;
+import vibe.liteming.dynamicstage.director.StageDirectorManager;
 import vibe.liteming.dynamicstage.stage.StageSessionManager;
 import vibe.liteming.dynamicstage.world.StageWorlds;
 
@@ -30,6 +33,16 @@ public final class FabricStageEvents {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             RESPAWN_EXITS.clear();
             StageSessionManager.onServerStopped();
+        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (!entity.level().isClientSide() && StageWorlds.isStageLevel(entity.level())) {
+                StageDirectorManager.onEntityDeath(entity);
+            }
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> {
+            if (!world.isClientSide() && StageWorlds.isStageLevel(world)) {
+                StageDirectorManager.onEntityLeaveLevel(entity);
+            }
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 StageSessionManager.restore(handler.player));

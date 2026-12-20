@@ -48,4 +48,20 @@ class StageFlightPacketTest {
         assertEquals(0, decoded.sceneJson().length);
         buffer.release();
     }
+
+    @Test
+    void preservesServerMonotonicEpochOffset() {
+        byte[] scene = "{\"duration\":30000}".getBytes(StandardCharsets.UTF_8);
+        StageFlightPacket packet = new StageFlightPacket("satori", "cd".repeat(32), 1000L,
+                30_000L, scene, StageClientScene.Transition.FADE, 16, 1317L);
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+
+        StageFlightPacket.encode(packet, buffer);
+        StageFlightPacket decoded = StageFlightPacket.decode(buffer);
+
+        assertEquals(1000L, decoded.startGameTime());
+        assertEquals(1317L, decoded.serverNow());
+        assertEquals(317L, decoded.serverNow() - decoded.startGameTime());
+        buffer.release();
+    }
 }

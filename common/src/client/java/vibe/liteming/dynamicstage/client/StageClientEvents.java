@@ -23,10 +23,15 @@ public final class StageClientEvents {
         StageTemplateEditorState.clear();
         StageBrowserState.clear();
         StageTransitionManager.clear();
+        vibe.liteming.dynamicstage.client.observer.StageObserverCapture.cancelPending("disconnected");
+        vibe.liteming.dynamicstage.client.director.StudioCameraController.clearObserverCamera();
+        vibe.liteming.dynamicstage.client.director.AuiDirectorEditorBridge.close();
+        vibe.liteming.dynamicstage.client.director.ClientDirectorPreview.clear();
     }
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
+        StageClientClock.tick(mc.isPaused());
         VoxyBackdropRuntime.tickNormalRestore();
         StageTransitionManager.tick();
         if (mc.player == null || mc.level == null) {
@@ -43,8 +48,13 @@ public final class StageClientEvents {
                     StageTransitionManager.markTargetReady(snapshot.instanceId());
                 }
             }
+            vibe.liteming.dynamicstage.client.director.DirectorKeybinds.handleTick();
+            vibe.liteming.dynamicstage.client.director.DirectorGizmoController.tick();
+            vibe.liteming.dynamicstage.client.director.AuiDirectorEditorBridge.tick();
         } else if (ClientStageSession.active() == null) {
             StageFlightController.clear();
+            vibe.liteming.dynamicstage.client.director.StudioCameraController.clearObserverCamera();
+            vibe.liteming.dynamicstage.client.director.AuiDirectorEditorBridge.close();
         }
     }
 }

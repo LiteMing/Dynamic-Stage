@@ -307,6 +307,11 @@ public final class StageFlightAssets {
         return store(worldRoot, stageId, scene);
     }
 
+    /** Saves a validated single-scene flight directly into the portable global flight library. */
+    public static void saveToLibrary(String name, StageFlightCodec.Scene scene) throws IOException {
+        writeLibrary(name, scene);
+    }
+
     private static void writeLibrary(String name, StageFlightCodec.Scene scene) throws IOException {
         writeLibrary(libraryDirectory(), name, scene);
     }

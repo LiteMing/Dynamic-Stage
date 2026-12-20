@@ -74,7 +74,10 @@ public final class StageBackdropRuntime {
     }
 
     private static Result fromDh(DhBackdropRuntime.Result result) {
-        return result.ready() ? Result.success() : Result.failure(result.error());
+        if (result.ready()) {
+            return Result.success();
+        }
+        return result.unavailable() ? Result.unavailable(result.error()) : Result.failure(result.error());
     }
 
     private static String rootMessage(Throwable error) {

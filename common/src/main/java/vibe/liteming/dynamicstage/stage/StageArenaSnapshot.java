@@ -92,7 +92,9 @@ public final class StageArenaSnapshot {
                                boolean boundaryBarrier) throws IOException {
         StructureTemplate structure = snapshot.isEmpty() ? null : read(level, boundary, snapshot);
         List<ResolvedStructure> resolved = resolveStructures(level, origin, boundary, structures);
-        discardNonPlayers(level, regionBounds(level, origin), boundaryChunks(origin, boundary));
+        AABB region = regionBounds(level, origin);
+        LoquatArenaCompat.clearAreas(level, region);
+        discardNonPlayers(level, region, boundaryChunks(origin, boundary));
         if (structure != null) {
             place(level, origin, boundary, structure);
         }

@@ -2,6 +2,8 @@ package vibe.liteming.dynamicstage.forge.stage;
 
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -11,6 +13,7 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.TickEvent;
 import vibe.liteming.dynamicstage.DynamicStage;
+import vibe.liteming.dynamicstage.director.StageDirectorManager;
 import vibe.liteming.dynamicstage.stage.StageSessionManager;
 import vibe.liteming.dynamicstage.world.StageWorlds;
 
@@ -31,6 +34,20 @@ public final class StageForgeEvents {
         if (event.phase == TickEvent.Phase.END) {
             StageSessionManager.tick(event.getServer());
             event.getServer().getPlayerList().getPlayers().forEach(StageSessionManager::enforceBoundary);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLivingDeath(LivingDeathEvent event) {
+        if (!event.getEntity().level().isClientSide() && StageWorlds.isStageLevel(event.getEntity().level())) {
+            StageDirectorManager.onEntityDeath(event.getEntity());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeaveLevel(EntityLeaveLevelEvent event) {
+        if (!event.getLevel().isClientSide() && StageWorlds.isStageLevel(event.getLevel())) {
+            StageDirectorManager.onEntityLeaveLevel(event.getEntity());
         }
     }
 

@@ -48,7 +48,8 @@ public final class DhBackdropRuntime {
         Mounted previous = mounted;
         try {
             if (!classPresent(DH_API)) {
-                return Result.failure("Distant Horizons is not installed");
+                LOGGER.warn("Distant Horizons is not installed; entering the stage without its LOD backdrop");
+                return Result.unavailable("Distant Horizons is not installed");
             }
             verifyDhVersion();
             verifyMixins();
@@ -516,13 +517,27 @@ public final class DhBackdropRuntime {
     public record CurrentSource(Path database, String worldIdentifier) {
     }
 
-    public record Result(boolean ready, String error) {
+    public record Result(Status status, String error) {
+        public boolean ready() {
+            return status == Status.READY;
+        }
+
+        public boolean unavailable() {
+            return status == Status.UNAVAILABLE;
+        }
+
         public static Result success() {
-            return new Result(true, "");
+            return new Result(Status.READY, "");
+        }
+
+        public static Result unavailable(String error) {
+            return new Result(Status.UNAVAILABLE, error);
         }
 
         public static Result failure(String error) {
-            return new Result(false, error);
+            return new Result(Status.FAILED, error);
         }
     }
+
+    public enum Status { READY, UNAVAILABLE, FAILED }
 }

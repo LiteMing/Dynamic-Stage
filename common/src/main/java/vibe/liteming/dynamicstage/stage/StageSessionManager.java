@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import vibe.liteming.dynamicstage.director.StageDirectorManager;
 import vibe.liteming.dynamicstage.flight.StageFlightAssets;
 import vibe.liteming.dynamicstage.config.StageServerConfig;
 import vibe.liteming.dynamicstage.lod.LodDistributionStore;
@@ -163,10 +164,14 @@ public final class StageSessionManager {
             return false;
         }
         try {
+            StageDirectorManager.stop(server, session.instanceId(), false);
             resetArena(stageLevel, session.stageOrigin(), template);
             StageInstance instance = StageSessionData.get(server).findInstance(session.instanceId())
                     .orElseGet(() -> StageInstance.from(session, false));
             announce(server, "message.dynamicstage.guide.rebuilt", player, instance);
+            if (template.hasDirector() && template.director().autoStart()) {
+                StageDirectorManager.start(server, instance, template.director(), 0);
+            }
             return true;
         } catch (java.io.IOException | RuntimeException e) {
             player.sendSystemMessage(Component.literal("Could not reset the template arena: " + e.getMessage()));
@@ -235,6 +240,7 @@ public final class StageSessionManager {
             return false;
         }
         try {
+            StageDirectorManager.stop(server, instanceId, false);
             boolean compatibleOverlay = template.cleanupPolicy() == StageTemplate.CleanupPolicy.OVERLAY
                     && current.stageId().equals(template.id())
                     && StageTemplateSummary.sameBoundarySize(current.boundary(), template.boundary());
@@ -250,9 +256,10 @@ public final class StageSessionManager {
             return false;
         }
         long gameTime = server.overworld().getGameTime();
+        long serverNow = StageClock.serverNow(server);
         StageClientScene scene = template.sceneForNewInstance(server.overworld().getDayTime(), gameTime);
         StageFlightAssets.Asset flight = plan.flight;
-        long flightStart = flight == null ? -1L : gameTime + 20L;
+        long flightStart = flight == null ? -1L : serverNow + 20L;
         data.updateInstanceTemplate(instanceId, template.id(), template.lodPackId(),
                 template.lodAnchor(), template.capacity(), template.boundary(), scene,
                 flight == null ? "" : flight.hash(), flight == null ? 0 : flight.bytes(),
@@ -288,7 +295,7 @@ public final class StageSessionManager {
             } else {
                 DynamicStageNetwork.sendFlight(target,
                         StageFlightPacket.active(member, flight.sceneJson(), scene.lodTransition(),
-                                scene.lodTransitionTicks()));
+                                scene.lodTransitionTicks(), serverNow));
                 SENT_FLIGHTS.add(member.playerId());
             }
         }
@@ -304,6 +311,9 @@ public final class StageSessionManager {
         StageInstance updated = data.findInstance(instanceId).orElse(current);
         ServerPlayer requester = server.getPlayerList().getPlayer(plan.requesterId);
         announce(server, "message.dynamicstage.guide.rebuilt", requester, updated);
+        if (template.hasDirector() && template.director().autoStart()) {
+            StageDirectorManager.start(server, updated, template.director(), 0);
+        }
         return true;
     }
 
@@ -606,24 +616,35 @@ public final class StageSessionManager {
         }
         long startDelay = transition == StageClientScene.Transition.INSTANT
                 ? 0L : Math.max(1, transitionTicks / 2);
-        long start = player.serverLevel().getGameTime() + startDelay;
+        long start = StageClock.serverNow(server) + startDelay;
+        return applyInstanceFlight(server, session.instanceId(), flight, transition, transitionTicks, start);
+    }
+
+    public static boolean applyInstanceFlight(MinecraftServer server, UUID instanceId,
+                                              StageFlightAssets.Asset flight,
+                                              StageClientScene.Transition transition, int transitionTicks,
+                                              long startGameTime) {
+        if (server == null || instanceId == null || flight == null || BACKDROP_SWITCHES.containsKey(instanceId)) {
+            return false;
+        }
+        long serverNow = StageClock.serverNow(server);
         StageSessionData data = StageSessionData.get(server);
-        data.updateInstanceFlight(session.instanceId(), flight.hash(), flight.bytes(),
-                flight.durationMillis(), start);
-        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(session.instanceId())
+        data.updateInstanceFlight(instanceId, flight.hash(), flight.bytes(),
+                flight.durationMillis(), startGameTime);
+        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(instanceId)
                 ? entry.withSession(entry.session.withFlight(flight.hash(), flight.bytes(),
-                flight.durationMillis(), start)) : entry);
-        for (StageSession member : data.members(session.instanceId())) {
+                flight.durationMillis(), startGameTime)) : entry);
+        for (StageSession member : data.members(instanceId)) {
             ServerPlayer target = server.getPlayerList().getPlayer(member.playerId());
             if (target != null) {
                 DynamicStageNetwork.sendFlight(target,
-                        StageFlightPacket.active(member, flight.sceneJson(), transition, transitionTicks));
+                        StageFlightPacket.active(member, flight.sceneJson(), transition, transitionTicks, serverNow));
                 DynamicStageNetwork.sendSession(target, member);
                 SENT_FLIGHTS.add(member.playerId());
             }
         }
         for (PendingEntry entry : PENDING.values()) {
-            if (entry.session.instanceId().equals(session.instanceId())) {
+            if (entry.session.instanceId().equals(instanceId)) {
                 ServerPlayer target = server.getPlayerList().getPlayer(entry.session.playerId());
                 if (target != null) {
                     DynamicStageNetwork.sendSession(target, entry.session);
@@ -633,6 +654,22 @@ public final class StageSessionManager {
         return true;
     }
 
+    public static boolean reanchorInstanceFlightStart(MinecraftServer server, UUID instanceId, long newStartGameTime) {
+        if (server == null || instanceId == null || newStartGameTime < 0L) {
+            return false;
+        }
+        StageSessionData data = StageSessionData.get(server);
+        StageInstance instance = data.findInstance(instanceId).orElse(null);
+        if (instance == null || !instance.hasFlight()) {
+            return false;
+        }
+        StageFlightAssets.Asset asset = StageFlightAssets.load(server, instance.stageId(), instance.flightHash());
+        if (asset == null) {
+            return false;
+        }
+        return applyInstanceFlight(server, instanceId, asset, StageClientScene.Transition.INSTANT, 0, newStartGameTime);
+    }
+
     public static boolean clearFlight(ServerPlayer player, StageClientScene.Transition transition,
                                       int transitionTicks) {
         MinecraftServer server = player.getServer();
@@ -640,14 +677,23 @@ public final class StageSessionManager {
         if (server == null || session == null || BACKDROP_SWITCHES.containsKey(session.instanceId())) {
             return false;
         }
-        if (!session.hasFlight()) {
-            return true;
+        return clearInstanceFlight(server, session.instanceId(), transition, transitionTicks);
+    }
+
+    public static boolean clearInstanceFlight(MinecraftServer server, UUID instanceId,
+                                              StageClientScene.Transition transition, int transitionTicks) {
+        if (server == null || instanceId == null || BACKDROP_SWITCHES.containsKey(instanceId)) {
+            return false;
         }
         StageSessionData data = StageSessionData.get(server);
-        data.updateInstanceFlight(session.instanceId(), "", 0, 0L, -1L);
-        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(session.instanceId())
+        StageInstance instance = data.findInstance(instanceId).orElse(null);
+        if (instance != null && !instance.hasFlight()) {
+            return true;
+        }
+        data.updateInstanceFlight(instanceId, "", 0, 0L, -1L);
+        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(instanceId)
                 ? entry.withSession(entry.session.withoutFlight()) : entry);
-        for (StageSession member : data.members(session.instanceId())) {
+        for (StageSession member : data.members(instanceId)) {
             ServerPlayer target = server.getPlayerList().getPlayer(member.playerId());
             if (target != null) {
                 DynamicStageNetwork.sendFlight(target,
@@ -660,6 +706,12 @@ public final class StageSessionManager {
     }
 
     public static boolean setBoundary(ServerPlayer player, StageBoundary boundary) {
+        return setBoundary(player, boundary, null, null);
+    }
+
+    public static boolean setBoundary(ServerPlayer player, StageBoundary boundary,
+                                      @org.jetbrains.annotations.Nullable Boolean barrierOverride,
+                                      @org.jetbrains.annotations.Nullable Boolean confineOverride) {
         MinecraftServer server = player.getServer();
         if (server == null) {
             return false;
@@ -672,17 +724,27 @@ public final class StageSessionManager {
         StageBoundary previousBoundary = session.boundary();
         ServerLevel stageLevel = server.getLevel(StageWorlds.STG_STAGE);
         if (stageLevel != null) {
-            boolean barrierEnabled = true;
-            try {
-                StageTemplate template = StageTemplateStore.load(server, session.stageId());
-                barrierEnabled = template.boundaryBarrier();
-            } catch (java.io.IOException | RuntimeException ignored) {
-                // Active legacy instances default to the barrier for compatibility.
+            boolean barrierEnabled;
+            if (barrierOverride != null) {
+                barrierEnabled = barrierOverride;
+            } else {
+                barrierEnabled = true;
+                try {
+                    StageTemplate template = StageTemplateStore.load(server, session.stageId());
+                    if (template != null) {
+                        barrierEnabled = template.boundaryBarrier();
+                    }
+                } catch (java.io.IOException | RuntimeException ignored) {
+                    // Active legacy instances default to the barrier for compatibility.
+                }
             }
             StageArenaSnapshot.refreshBoundaryBarrier(stageLevel, session.stageOrigin(),
                     previousBoundary, boundary, barrierEnabled);
         }
         data.updateInstanceBoundary(session.instanceId(), boundary);
+        if (confineOverride != null) {
+            data.setInstanceConfineEntities(session.instanceId(), confineOverride);
+        }
         PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(session.instanceId())
                 ? entry.withSession(entry.session.withBoundary(boundary))
                 : entry);
@@ -713,6 +775,59 @@ public final class StageSessionManager {
         return true;
     }
 
+    /**
+     * Smoothly updates an active stage instance's boundary during timeline animation without
+     * rebuilding thousands of barrier blocks each tick (virtual half-spaces in
+     * {@link StageBoundaryCollisions} enforce solid collision at zero block-update cost).
+     */
+    public static boolean setInstanceAnimatedBoundary(MinecraftServer server, UUID instanceId,
+                                                      StageBoundary boundary, boolean clearStaticBarrierOnce) {
+        if (server == null || instanceId == null || boundary == null) {
+            return false;
+        }
+        StageSessionData data = StageSessionData.get(server);
+        StageInstance instance = data.findInstance(instanceId).orElse(null);
+        if (instance == null) {
+            return false;
+        }
+        if (clearStaticBarrierOnce) {
+            ServerLevel stageLevel = server.getLevel(StageWorlds.STG_STAGE);
+            if (stageLevel != null) {
+                StageArenaSnapshot.refreshBoundaryBarrier(stageLevel, instance.stageOrigin(),
+                        instance.boundary(), instance.boundary(), false);
+            }
+        }
+        if (instance.boundary().equals(boundary)) {
+            return true;
+        }
+        data.updateInstanceBoundary(instanceId, boundary);
+        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(instanceId)
+                ? entry.withSession(entry.session.withBoundary(boundary)) : entry);
+        for (StageSession member : data.members(instanceId)) {
+            ServerPlayer target = server.getPlayerList().getPlayer(member.playerId());
+            if (target == null) continue;
+            StageSession updated = member.withBoundary(boundary);
+            if (StageWorlds.isStageLevel(target.level())) {
+                Vec3 clamped = boundary.clampPlayer(updated.stageOrigin(), target.position(),
+                        target.getBbWidth(), target.getBbHeight());
+                if (!clamped.equals(target.position())) {
+                    target.teleportTo(target.serverLevel(), clamped.x, clamped.y, clamped.z,
+                            target.getYRot(), target.getXRot());
+                }
+            }
+            DynamicStageNetwork.sendSession(target, updated);
+        }
+        for (PendingEntry entry : PENDING.values()) {
+            if (entry.session.instanceId().equals(instanceId)) {
+                ServerPlayer target = server.getPlayerList().getPlayer(entry.session.playerId());
+                if (target != null) {
+                    DynamicStageNetwork.sendSession(target, entry.session);
+                }
+            }
+        }
+        return true;
+    }
+
     public static boolean setFollowPlayer(ServerPlayer player, boolean followPlayer) {
         StageSession session = get(player).orElse(null);
         return session != null && updateClientScene(player,
@@ -723,6 +838,76 @@ public final class StageSessionManager {
         StageSession session = get(player).orElse(null);
         return session != null && updateClientScene(player,
                 session.clientScene().withLodMovementScale(scale));
+    }
+
+    public static boolean setInstanceLodMovementScale(MinecraftServer server, UUID instanceId, float scale) {
+        if (server == null || instanceId == null || !Float.isFinite(scale)) {
+            return false;
+        }
+        float clamped = Math.max(StageClientScene.MIN_LOD_MOVEMENT_SCALE,
+                Math.min(StageClientScene.MAX_LOD_MOVEMENT_SCALE, scale));
+        StageSessionData data = StageSessionData.get(server);
+        StageInstance instance = data.findInstance(instanceId).orElse(null);
+        if (instance == null) {
+            return false;
+        }
+        if (Float.compare(instance.clientScene().lodMovementScale(), clamped) == 0) {
+            return true;
+        }
+        return updateInstanceScene(server, instanceId, instance.clientScene().withLodMovementScale(clamped));
+    }
+
+    public static boolean setInstanceLodBlur(MinecraftServer server, UUID instanceId, float blurRadius) {
+        if (server == null || instanceId == null || !Float.isFinite(blurRadius)) {
+            return false;
+        }
+        float clamped = Math.max(0.0F, Math.min(StageClientScene.MAX_BLUR_RADIUS, blurRadius));
+        StageInstance instance = StageSessionData.get(server).findInstance(instanceId).orElse(null);
+        if (instance == null) {
+            return false;
+        }
+        if (Math.abs(instance.clientScene().lodBlurRadius() - clamped) < 0.05F) {
+            return true;
+        }
+        return updateInstanceScene(server, instanceId, instance.clientScene().withLodBlurRadius(clamped));
+    }
+
+    public static boolean setInstanceLodVisible(MinecraftServer server, UUID instanceId, boolean visible,
+                                                StageClientScene.Transition transition, int transitionTicks) {
+        if (server == null || instanceId == null || transition == null) {
+            return false;
+        }
+        StageInstance instance = StageSessionData.get(server).findInstance(instanceId).orElse(null);
+        if (instance == null) {
+            return false;
+        }
+        int clampedTicks = transition == StageClientScene.Transition.INSTANT ? 0
+                : Math.max(1, Math.min(StageClientScene.MAX_TRANSITION_TICKS, transitionTicks));
+        StageClientScene updated = instance.clientScene().withLodVisible(
+                visible, transition, clampedTicks, StageClock.serverNow(server));
+        return updateInstanceScene(server, instanceId, updated);
+    }
+
+    private static boolean updateInstanceScene(MinecraftServer server, UUID instanceId, StageClientScene updated) {
+        StageSessionData data = StageSessionData.get(server);
+        data.updateInstanceClientScene(instanceId, updated);
+        PENDING.replaceAll((playerId, entry) -> entry.session.instanceId().equals(instanceId)
+                ? entry.withSession(entry.session.withClientScene(updated)) : entry);
+        for (StageSession member : data.members(instanceId)) {
+            ServerPlayer target = server.getPlayerList().getPlayer(member.playerId());
+            if (target != null) {
+                DynamicStageNetwork.sendSession(target, member);
+            }
+        }
+        for (PendingEntry entry : PENDING.values()) {
+            if (entry.session.instanceId().equals(instanceId)) {
+                ServerPlayer target = server.getPlayerList().getPlayer(entry.session.playerId());
+                if (target != null) {
+                    DynamicStageNetwork.sendSession(target, entry.session);
+                }
+            }
+        }
+        return true;
     }
 
     public static boolean setDhNearFadeScale(ServerPlayer player, float scale) {
@@ -789,6 +974,50 @@ public final class StageSessionManager {
 
     public static boolean setClientScene(ServerPlayer player, StageClientScene scene) {
         return get(player).isPresent() && updateClientScene(player, scene);
+    }
+
+    /** Confine a single non-player entity inside its stage instance boundary when enabled. */
+    public static boolean confineEntityToBoundary(StageInstance instance, net.minecraft.world.entity.Entity entity) {
+        if (instance == null || !instance.confineEntities() || entity == null
+                || !entity.isAlive() || entity.isRemoved() || entity instanceof net.minecraft.world.entity.player.Player) {
+            return false;
+        }
+        Vec3 pos = entity.position();
+        Vec3 clamped = instance.boundary().clampEntity(instance.stageOrigin(), pos,
+                entity.getBbWidth(), entity.getBbHeight());
+        if (clamped.distanceToSqr(pos) <= 1.0E-4D) {
+            return false;
+        }
+        entity.teleportTo(clamped.x, clamped.y, clamped.z);
+        Vec3 vel = entity.getDeltaMovement();
+        Vec3 correction = clamped.subtract(pos);
+        double vx = (correction.x * vel.x < 0.0D) ? 0.0D : vel.x;
+        double vy = (correction.y * vel.y < 0.0D) ? 0.0D : vel.y;
+        double vz = (correction.z * vel.z < 0.0D) ? 0.0D : vel.z;
+        entity.setDeltaMovement(vx, vy, vz);
+        entity.fallDistance = 0.0F;
+        return true;
+    }
+
+    /** Periodic safety net confining non-player Mobs inside every active stage instance. */
+    private static void enforceEntityBoundaries(MinecraftServer server) {
+        ServerLevel stageLevel = server.getLevel(StageWorlds.STG_STAGE);
+        if (stageLevel == null) {
+            return;
+        }
+        StageSessionData data = StageSessionData.get(server);
+        for (StageInstance instance : data.instances()) {
+            if (!instance.confineEntities() || data.members(instance.instanceId()).isEmpty()) {
+                continue;
+            }
+            net.minecraft.world.phys.AABB bounds = instance.boundary().bounds(instance.stageOrigin());
+            net.minecraft.world.phys.AABB search = bounds.inflate(48.0D);
+            for (net.minecraft.world.entity.Mob mob : stageLevel.getEntitiesOfClass(
+                    net.minecraft.world.entity.Mob.class, search,
+                    e -> e.isAlive() && !e.isRemoved() && !e.noPhysics)) {
+                confineEntityToBoundary(instance, mob);
+            }
+        }
     }
 
     /** Server-side safety net for the one-tick window around teleports and session updates. */
@@ -952,6 +1181,7 @@ public final class StageSessionManager {
             return cancelled;
         }
         StageSession session = removed.get();
+        StageDirectorManager.onPlayerLeft(server, session.instanceId(), player);
         announce(server, "message.dynamicstage.guide.left", player,
                 StageSessionData.get(server).findInstance(session.instanceId())
                         .orElseGet(() -> StageInstance.from(session, false)));
@@ -977,6 +1207,7 @@ public final class StageSessionManager {
             if (removed.isEmpty() && cancelledPending != null) {
                 releasePendingArenaIfUnused(server, cancelledPending);
             }
+            removed.ifPresent(session -> StageDirectorManager.onPlayerLeft(server, session.instanceId(), player));
             removed.ifPresent(session -> announce(server, "message.dynamicstage.guide.left", player,
                     StageSessionData.get(server).findInstance(session.instanceId())
                             .orElseGet(() -> StageInstance.from(session, false))));
@@ -999,6 +1230,7 @@ public final class StageSessionManager {
         }
         SENT_FLIGHTS.remove(player.getUUID());
         EDITING_PLAYERS.remove(player.getUUID());
+        StageDirectorManager.onPlayerLogout(player.getUUID());
         DynamicStageNetwork.forgetLodCollisionReports(player.getUUID());
         removeBackdropSwitchWait(player.getServer(), player.getUUID());
         LodServerTransferManager.cancel(player.getUUID());
@@ -1017,6 +1249,7 @@ public final class StageSessionManager {
         INVITES.clear();
         DynamicStageNetwork.clearLodCollisionReports();
         LodServerTransferManager.clear();
+        StageDirectorManager.onServerStopped();
     }
 
     public static void tick(MinecraftServer server) {
@@ -1039,6 +1272,10 @@ public final class StageSessionManager {
             }
         }
         server.getPlayerList().getPlayers().forEach(StageSessionManager::trackStageLocation);
+        StageDirectorManager.tick(server);
+        if ((gameTime & 1L) == 0L) {
+            enforceEntityBoundaries(server);
+        }
     }
 
     public static void restore(ServerPlayer player) {
@@ -1282,6 +1519,14 @@ public final class StageSessionManager {
         }
         StageInstance instance = data.findInstance(session.instanceId())
                 .orElseGet(() -> StageInstance.from(session, pending.persistent, pending.interactionPolicy));
+        try {
+            StageTemplate tpl = StageTemplateStore.load(server, session.stageId());
+            if (tpl != null) {
+                data.setInstanceConfineEntities(session.instanceId(), tpl.confineEntities());
+                instance = data.findInstance(session.instanceId()).orElse(instance);
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+        }
         if (session.observer()) {
             player.setGameMode(GameType.SPECTATOR);
             player.sendSystemMessage(Component.translatable("message.dynamicstage.capacity_observer",
@@ -1292,6 +1537,7 @@ public final class StageSessionManager {
         }
         announce(server, "message.dynamicstage.guide.entered", player, instance);
         sendOrStartFlight(player, session);
+        StageDirectorManager.onPlayerEntered(server, instance, player, created);
         StageTransferTicket ticket = TRANSFERS.get(player.getUUID());
         if (ticket != null) {
             ticket.transferred(System.nanoTime());
@@ -1304,9 +1550,10 @@ public final class StageSessionManager {
             return;
         }
         MinecraftServer server = player.getServer();
+        long serverNow = StageClock.serverNow(server);
         StageSessionData data = StageSessionData.get(server);
         if (session.flightStartGameTime() < 0L) {
-            long start = player.serverLevel().getGameTime() + 20L;
+            long start = serverNow + 20L;
             data.updateInstanceFlightStart(session.instanceId(), start);
             session = data.get(player.getUUID()).orElse(session.withFlightStart(start));
         }
@@ -1315,7 +1562,7 @@ public final class StageSessionManager {
             SENT_FLIGHTS.remove(player.getUUID());
             return;
         }
-        DynamicStageNetwork.sendFlight(player, StageFlightPacket.active(session, asset.sceneJson()));
+        DynamicStageNetwork.sendFlight(player, StageFlightPacket.active(session, asset.sceneJson(), serverNow));
     }
 
     private static void beginTransfer(ServerPlayer player, StageSession session, boolean entering) {
@@ -1531,6 +1778,7 @@ public final class StageSessionManager {
             return false;
         }
         try {
+            StageDirectorManager.stop(server, instance.instanceId(), false);
             StageArenaSnapshot.release(stageLevel, instance.stageOrigin(), instance.boundary());
             return true;
         } catch (java.io.IOException | RuntimeException e) {
@@ -1583,6 +1831,7 @@ public final class StageSessionManager {
             return false;
         }
         try {
+            StageDirectorManager.stop(server, instance.instanceId(), false);
             resetArena(stageLevel, instance.stageOrigin(), template);
             return true;
         } catch (java.io.IOException | RuntimeException e) {
@@ -1632,6 +1881,7 @@ public final class StageSessionManager {
             returnPoint = new ReturnPoint(current.returnDimension(), current.returnPosition(),
                     current.returnYRot(), current.returnXRot(), current.returnGameMode());
             Optional<StageSession> removed = removeMembership(server, player.getUUID());
+            removed.ifPresent(session -> StageDirectorManager.onPlayerLeft(server, session.instanceId(), player));
             removed.ifPresent(session -> announce(server, "message.dynamicstage.guide.left", player,
                     StageSessionData.get(server).findInstance(session.instanceId())
                             .orElseGet(() -> StageInstance.from(session, false))));

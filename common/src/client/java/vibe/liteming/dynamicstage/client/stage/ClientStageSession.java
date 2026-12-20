@@ -2,7 +2,10 @@ package vibe.liteming.dynamicstage.client.stage;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.resources.ResourceLocation;
+import vibe.liteming.dynamicstage.client.StageClientClock;
+import vibe.liteming.dynamicstage.client.StageClientTime;
 import vibe.liteming.dynamicstage.client.flight.StageFlightController;
 import vibe.liteming.dynamicstage.client.StageSkySettings;
 import vibe.liteming.dynamicstage.client.lod.StageBackdropRuntime;
@@ -101,22 +104,19 @@ public final class ClientStageSession {
         if (!proceed) {
             readyAfterActivation = null;
             StageBackdropRuntime.unmount();
-            active = null;
-            StageBoundaryAccess.clearClient();
-            DynamicStageNetwork.clientReady(snapshot.instanceId(), false, warning);
+            // Server delivery policy cannot make decorative LOD a stage-entry requirement.
+            DynamicStageNetwork.clientReady(snapshot.instanceId(), true,
+                    warning == null || warning.isBlank() ? "LOD package unavailable" : warning);
             return;
         }
         StageBackdropRuntime.Result result = StageBackdropRuntime.mount(snapshot);
         if (!result.ready()) {
             readyAfterActivation = null;
             StageBackdropRuntime.unmount();
-            if (result.unavailable()) {
-                DynamicStageNetwork.clientReady(snapshot.instanceId(), true, joinWarnings(warning, result.error()));
-                return;
-            }
-            active = null;
-            StageBoundaryAccess.clearClient();
-            DynamicStageNetwork.clientReady(snapshot.instanceId(), false, joinWarnings(warning, result.error()));
+            // Native LOD is decorative. Keep the stage session usable when its
+            // optional renderer is missing or fails to initialize.
+            DynamicStageNetwork.clientReady(snapshot.instanceId(), true,
+                    joinWarnings(warning, result.error()));
             return;
         }
         if (StageWorlds.isStageLevel(Minecraft.getInstance().level)) {
@@ -177,6 +177,7 @@ public final class ClientStageSession {
         readyAfterActivation = null;
         activationAttempts = 0;
         backdropSwitch = null;
+        vibe.liteming.dynamicstage.client.director.ClientDirectorPreview.clear();
         StageFlightController.clear();
         StageBackdropEffects.clearSwap();
         StageBackdropRuntime.unmount();
@@ -202,12 +203,11 @@ public final class ClientStageSession {
         UUID deferredReady = readyAfterActivation;
         readyAfterActivation = null;
         if (!result.ready()) {
-            active = null;
-            StageBoundaryAccess.clearClient();
-            StageFlightController.clear();
             StageBackdropRuntime.unmount();
-            DynamicStageNetwork.clientReady(snapshot.instanceId(), false, result.error());
-            return false;
+            // A native LOD activation failure must not eject the player from a
+            // stage that is otherwise fully usable.
+            DynamicStageNetwork.clientReady(snapshot.instanceId(), true, result.error());
+            return true;
         } else if (snapshot.instanceId().equals(deferredReady)) {
             DynamicStageNetwork.clientReady(snapshot.instanceId(), true, "");
         }
@@ -221,7 +221,7 @@ public final class ClientStageSession {
         if (state == null || minecraft.level == null || !StageWorlds.isStageLevel(minecraft.level)) {
             return;
         }
-        long now = minecraft.level.getGameTime();
+        long now = StageClientClock.ticks();
         if (state.phase == SwitchPhase.PREPARE) {
             return;
         }
@@ -325,21 +325,40 @@ public final class ClientStageSession {
                 (gameTime - start + Math.max(0.0F, Math.min(1.0F, partialTick))) / ticks));
     }
 
+    private static long lastServerTransitionEpoch = Long.MIN_VALUE;
+    private static long rebasedClientTransitionStart = 0L;
+
     private static long gameTime() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.level == null ? 0L : minecraft.level.getGameTime();
+        return StageClientClock.ticks();
     }
 
     private static Snapshot snapshot(StageSessionPacket packet) {
+        StageClientScene scene = packet.clientScene();
+        if (scene.lodTransition() != StageClientScene.Transition.INSTANT && scene.lodTransitionTicks() > 0) {
+            long serverEpoch = scene.lodTransitionStartGameTime();
+            if (serverEpoch != lastServerTransitionEpoch) {
+                lastServerTransitionEpoch = serverEpoch;
+                rebasedClientTransitionStart = StageClientClock.ticks();
+            }
+            scene = scene.withLodVisible(scene.lodVisible(), scene.lodTransition(),
+                    scene.lodTransitionTicks(), rebasedClientTransitionStart);
+        } else {
+            lastServerTransitionEpoch = Long.MIN_VALUE;
+        }
         return new Snapshot(packet.instanceId(), packet.stageId(), packet.lodPackId(),
                 packet.lodAnchor(), packet.stageOrigin(), packet.capacity(), packet.boundary(), packet.flightHash(),
-                packet.flightBytes(), packet.flightDurationMillis(), packet.clientScene(), packet.lodOffer());
+                packet.flightBytes(), packet.flightDurationMillis(), scene, packet.lodOffer());
     }
 
     private static void applySnapshotState(Snapshot snapshot) {
         StageSkySettings.setMode(StageSkySettings.Mode.valueOf(snapshot.clientScene().skyMode().name()));
         StageBoundaryAccess.setClient(snapshot.instanceId(), snapshot.stageOrigin(), snapshot.boundary());
         StageFlightController.confirmSession(snapshot.flightHash());
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != null && StageWorlds.isStageLevel(level)) {
+            level.setDayTime(StageClientTime.dayTime(snapshot.clientScene(), level.getGameTime()));
+            level.updateSkyBrightness();
+        }
     }
 
     public record Snapshot(UUID instanceId, String stageId, ResourceLocation lodPackId, BlockPos lodAnchor,

@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Dependency-free playback of the deterministic subset imported from CMDCam. */
-final class StageFlightPath {
+public final class StageFlightPath {
     private final long durationMillis;
     private final int loops;
     private final String interpolation;
@@ -21,23 +21,27 @@ final class StageFlightPath {
     private final List<Point> points;
     private final Point reference;
 
+    private static final Point ANCHOR_ORIGIN = new Point(0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.0D, 70.0D, Double.NaN);
+
     private StageFlightPath(long durationMillis, int loops, String interpolation,
-                            boolean distanceBasedTiming, List<Point> points) {
+                            boolean distanceBasedTiming, boolean anchorRelative, List<Point> points) {
         this.durationMillis = durationMillis;
         this.loops = loops;
         this.interpolation = interpolation;
         this.distanceBasedTiming = distanceBasedTiming;
         this.points = List.copyOf(points);
-        this.reference = points.get(0);
+        this.reference = anchorRelative ? ANCHOR_ORIGIN : points.get(0);
     }
 
-    static StageFlightPath parse(byte[] canonicalJson) {
+    public static StageFlightPath parse(byte[] canonicalJson) {
         JsonObject scene = JsonParser.parseString(new String(canonicalJson, StandardCharsets.UTF_8))
                 .getAsJsonObject();
         JsonArray jsonPoints = scene.getAsJsonArray("points");
         List<Point> points = new ArrayList<>(jsonPoints.size());
         for (JsonElement element : jsonPoints) {
             JsonObject point = element.getAsJsonObject();
+            double normTime = point.has("t") && point.get("t").isJsonPrimitive()
+                    ? point.get("t").getAsDouble() : Double.NaN;
             points.add(new Point(
                     point.get("x").getAsDouble(),
                     point.get("y").getAsDouble(),
@@ -45,16 +49,22 @@ final class StageFlightPath {
                     point.get("rotationYaw").getAsDouble(),
                     point.get("rotationPitch").getAsDouble(),
                     point.get("roll").getAsDouble(),
-                    point.get("zoom").getAsDouble()));
+                    point.get("zoom").getAsDouble(),
+                    normTime));
         }
         unwrapYaw(points, scene.has("pitch_mode") ? scene.get("pitch_mode").getAsInt() : 0);
+        boolean anchorRelative = scene.has("anchor_relative") && scene.get("anchor_relative").getAsBoolean();
         return new StageFlightPath(scene.get("duration").getAsLong(), scene.get("loop").getAsInt(),
                 scene.get("inter").getAsString(), scene.has("d_timing")
-                && scene.get("d_timing").getAsBoolean(), points);
+                && scene.get("d_timing").getAsBoolean(), anchorRelative, points);
+    }
+
+    long durationMillis() {
+        return durationMillis;
     }
 
     @Nullable
-    StageFlightPose sample(double elapsedMillis) {
+    public StageFlightPose sample(double elapsedMillis) {
         if (elapsedMillis < 0.0D) {
             return null;
         }
@@ -89,6 +99,12 @@ final class StageFlightPath {
 
     private Point interpolate(List<Point> samplePoints, double progress, boolean closed, boolean repeated) {
         double[] times = createTimes(samplePoints, closed, repeated);
+        if (progress <= times[0]) {
+            return samplePoints.get(0);
+        }
+        if (progress >= times[times.length - 1]) {
+            return samplePoints.get(samplePoints.size() - 1);
+        }
         int right = 1;
         while (right < times.length - 1 && times[right] < progress) {
             right++;
@@ -96,10 +112,14 @@ final class StageFlightPath {
         int left = right - 1;
         double span = times[right] - times[left];
         double local = span <= 0.0D ? 0.0D : (progress - times[left]) / span;
-        Point before = boundary(samplePoints, left - 1, repeated, false);
+        // When keyframe #1 is dragged right (start-hold) or #N is dragged left (end-hold),
+        // treat the boundary tangent as departing from / braking into rest (smooth ease, zero overshoot).
         Point start = samplePoints.get(left);
         Point end = samplePoints.get(right);
-        Point after = boundary(samplePoints, right + 1, closed, repeated && !closed);
+        Point before = (left == 0 && !closed && times[0] > 1.0E-4D)
+                ? start : boundary(samplePoints, left - 1, repeated, false);
+        Point after = (right == samplePoints.size() - 1 && !closed && times[times.length - 1] < 1.0D - 1.0E-4D)
+                ? end : boundary(samplePoints, right + 1, closed, repeated && !closed);
         return Point.interpolate(interpolation, local, before, start, end, after);
     }
 
@@ -108,6 +128,32 @@ final class StageFlightPath {
         double[] times = new double[count];
         for (int i = 1; i < count; i++) {
             times[i] = i / (double) (count - 1);
+        }
+        // Per-keyframe explicit normalized times (dragged on the Director Studio timeline) take priority,
+        // including delayed start-hold (#1 > 0.0) and early finish/end-hold (#N < 1.0).
+        if (count >= 2 && hasExplicitTimes(points)) {
+            int baseCount = points.size();
+            double scale = closed ? (baseCount - 1.0D) / (double) baseCount : 1.0D;
+            double[] resolved = new double[count];
+            double rawFirst = points.get(0).time;
+            resolved[0] = (Double.isFinite(rawFirst) ? Mth.clamp(rawFirst, 0.0D, 1.0D) : 0.0D) * scale;
+            for (int i = 1; i < baseCount; i++) {
+                double raw = points.get(i).time;
+                double fallback = i / (double) (baseCount - 1);
+                double clamped = Double.isFinite(raw) ? Mth.clamp(raw, 0.0D, 1.0D) : fallback;
+                resolved[i] = Math.max(resolved[i - 1] + 1.0E-4D, clamped * scale);
+            }
+            if (closed && count == baseCount + 1) {
+                resolved[count - 1] = 1.0D;
+            }
+            // Clamp points strictly monotonic inside [0, 1]
+            resolved[count - 1] = Math.min(1.0D, resolved[count - 1]);
+            for (int i = count - 2; i >= 0; i--) {
+                if (resolved[i] >= resolved[i + 1]) {
+                    resolved[i] = Math.max(0.0D, resolved[i + 1] - 1.0E-4D);
+                }
+            }
+            return resolved;
         }
         if (!distanceBasedTiming || count <= 2) {
             return times;
@@ -176,9 +222,18 @@ final class StageFlightPath {
         }
     }
 
-    private record Point(double x, double y, double z, double yaw, double pitch, double roll, double fov) {
+    private static boolean hasExplicitTimes(List<Point> pts) {
+        for (Point p : pts) {
+            if (Double.isFinite(p.time)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private record Point(double x, double y, double z, double yaw, double pitch, double roll, double fov, double time) {
         private Point withYaw(double value) {
-            return new Point(x, y, z, value, pitch, roll, fov);
+            return new Point(x, y, z, value, pitch, roll, fov, time);
         }
 
         private double distance(Point other) {
@@ -196,7 +251,8 @@ final class StageFlightPath {
                     2.0D * yaw - neighbor.yaw,
                     2.0D * pitch - neighbor.pitch,
                     2.0D * roll - neighbor.roll,
-                    2.0D * fov - neighbor.fov);
+                    2.0D * fov - neighbor.fov,
+                    Double.NaN);
         }
 
         private static Point interpolate(String type, double t, Point p0, Point p1, Point p2, Point p3) {
@@ -221,10 +277,19 @@ final class StageFlightPath {
                     fn.value(p1.yaw, p2.yaw, p0.yaw, p3.yaw),
                     fn.value(p1.pitch, p2.pitch, p0.pitch, p3.pitch),
                     fn.value(p1.roll, p2.roll, p0.roll, p3.roll),
-                    fn.value(p1.fov, p2.fov, p0.fov, p3.fov));
+                    fn.value(p1.fov, p2.fov, p0.fov, p3.fov),
+                    Double.NaN);
         }
 
+        private static final double HOLD_EPSILON = 1.0E-6D;
+
         private static double cubic(double t, double start, double end, double before, double after) {
+            if (Math.abs(end - start) <= HOLD_EPSILON) {
+                return start;
+            }
+            if (Math.abs(before - start) <= HOLD_EPSILON || Math.abs(after - end) <= HOLD_EPSILON) {
+                return hermite(t, start, end, before, after);
+            }
             double a = (after - end) - (before - start);
             double b = (before - start) - a;
             double c = end - before;
@@ -232,8 +297,14 @@ final class StageFlightPath {
         }
 
         private static double hermite(double t, double start, double end, double before, double after) {
-            double tangentStart = (end - before) * 0.5D;
-            double tangentEnd = (after - start) * 0.5D;
+            // Identical adjacent keyframes express an intentional hold/dwell: pin cleanly with zero overshoot.
+            if (Math.abs(end - start) <= HOLD_EPSILON) {
+                return start;
+            }
+            // Clamp endpoint tangents to 0 when departing from or braking into a hold segment so the
+            // curve eases smoothly out of/into rest without a backwards boomerang loop.
+            double tangentStart = Math.abs(before - start) <= HOLD_EPSILON ? 0.0D : (end - before) * 0.5D;
+            double tangentEnd = Math.abs(after - end) <= HOLD_EPSILON ? 0.0D : (after - start) * 0.5D;
             double t2 = t * t;
             double t3 = t2 * t;
             return (2.0D * t3 - 3.0D * t2 + 1.0D) * start

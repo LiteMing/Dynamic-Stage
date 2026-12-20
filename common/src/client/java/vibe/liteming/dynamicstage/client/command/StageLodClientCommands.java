@@ -62,9 +62,23 @@ public final class StageLodClientCommands {
         root.then(LiteralArgumentBuilder.<S>literal("start")
                 .then(RequiredArgumentBuilder.<S, String>argument("stage", StringArgumentType.string())
                         .executes(StageLodClientCommands::startAutomatic)));
+        root.then(LiteralArgumentBuilder.<S>literal("template")
+                .then(LiteralArgumentBuilder.<S>literal("anchor")
+                        .then(RequiredArgumentBuilder.<S, String>argument("template", StringArgumentType.word())
+                                .then(LiteralArgumentBuilder.<S>literal("here")
+                                        .executes(StageLodClientCommands::bindTemplateHere)))));
         root.then(LiteralArgumentBuilder.<S>literal("editor").executes(context -> openEditor()));
+        root.then(LiteralArgumentBuilder.<S>literal("studio").executes(context -> openDirectorStudio()));
+        root.then(LiteralArgumentBuilder.<S>literal("gizmo").executes(context -> toggleDirectorGizmo()));
+        root.then(LiteralArgumentBuilder.<S>literal("observer")
+                .then(LiteralArgumentBuilder.<S>literal("start").executes(context -> startObserver()))
+                .then(LiteralArgumentBuilder.<S>literal("stop").executes(context -> stopObserver()))
+                .then(LiteralArgumentBuilder.<S>literal("status").executes(context -> observerStatus())));
         root.then(LiteralArgumentBuilder.<S>literal("gui").executes(context -> openBrowser()));
         LiteralArgumentBuilder<S> lod = LiteralArgumentBuilder.literal("lod");
+        lod.then(LiteralArgumentBuilder.<S>literal("bind")
+                .then(RequiredArgumentBuilder.<S, String>argument("template", StringArgumentType.word())
+                        .executes(StageLodClientCommands::bindTemplateHere)));
         lod.then(LiteralArgumentBuilder.<S>literal("root")
                 .executes(context -> showRoot()));
 
@@ -257,15 +271,107 @@ public final class StageLodClientCommands {
         return 1;
     }
 
+    private static <S> int bindTemplateHere(CommandContext<S> context) {
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientPacketListener connection = minecraft.getConnection();
+        if (minecraft.player == null || minecraft.level == null || connection == null) {
+            message(Component.literal("Cannot bind template LOD without an active client level."));
+            return 0;
+        }
+        if (StageWorlds.isStageLevel(minecraft.level)) {
+            message(Component.literal(
+                    "Exit dynamicstage:stg_stage first — run this in the source world (e.g. Overworld) where you want the LOD backdrop captured."));
+            return 0;
+        }
+        String template = StringArgumentType.getString(context, "template");
+        BlockPos anchor = minecraft.player.blockPosition();
+        ResourceKey<Level> dimension = minecraft.level.dimension();
+        message(Component.literal("Detecting and linking current native LOD cache for template '" + template + "'..."));
+        prepareCurrentLod().whenComplete((packId, error) -> minecraft.execute(() -> {
+            if (minecraft.getConnection() != connection || minecraft.level == null
+                    || !minecraft.level.dimension().equals(dimension)) {
+                message(Component.literal("Template LOD bind cancelled because the client level changed."));
+                return;
+            }
+            if (error != null) {
+                message(Component.literal("Could not prepare current LOD cache: " + rootMessage(error)));
+                return;
+            }
+            if (packId == null) {
+                message(Component.literal("No active DH/Voxy LOD cache detected in this world; updating anchor only."));
+                connection.sendCommand("dstage template anchor " + template + " "
+                        + anchor.getX() + " " + anchor.getY() + " " + anchor.getZ());
+                return;
+            }
+            connection.sendCommand("dstage template anchor " + template + " " + packId + " "
+                    + anchor.getX() + " " + anchor.getY() + " " + anchor.getZ());
+        }));
+        return 1;
+    }
+
     private static int openEditor() {
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.execute(() -> minecraft.setScreen(new StageTemplateEditorScreen()));
         return 1;
     }
 
+    private static int openDirectorStudio() {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.execute(vibe.liteming.dynamicstage.client.director.AuiDirectorEditorBridge::open);
+        return 1;
+    }
+
+    private static int toggleDirectorGizmo() {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.execute(() -> {
+            if (!vibe.liteming.dynamicstage.client.director.ClientDirectorPreview.isEnabled()) {
+                vibe.liteming.dynamicstage.network.DynamicStageNetwork.sendDirectorAction(
+                        vibe.liteming.dynamicstage.network.StageDirectorActionPacket.requestState());
+                vibe.liteming.dynamicstage.client.director.ClientDirectorPreview.setGizmoActive(true);
+                message(Component.literal("[3D Gizmo] 已开启预览与 3D 抓点模式 (左键选点/拖轴，G 退出)"));
+                return;
+            }
+            boolean active = vibe.liteming.dynamicstage.client.director.ClientDirectorPreview.toggleGizmo();
+            message(Component.literal(active ? "[3D Gizmo] 已开启 3D 抓点模式" : "[3D Gizmo] 已关闭 3D 抓点模式"));
+        });
+        return 1;
+    }
+
     private static int openBrowser() {
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.execute(() -> minecraft.setScreen(new StageBrowserScreen()));
+        return 1;
+    }
+
+    private static int startObserver() {
+        try {
+            int port = vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.start();
+            Path discovery = vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.discoveryPath();
+            message(Component.literal("Dynamic Stage AI Observer 已启动：http://127.0.0.1:" + port
+                    + " (凭证已写入 " + discovery + ")"));
+            return 1;
+        } catch (IOException | RuntimeException e) {
+            message(Component.literal("启动 Dynamic Stage AI Observer 失败: " + rootMessage(e)));
+            return 0;
+        }
+    }
+
+    private static int stopObserver() {
+        boolean stopped = vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.stop();
+        message(Component.literal(stopped
+                ? "Dynamic Stage AI Observer 已停止并清理 observer.json。"
+                : "Dynamic Stage AI Observer 当前未运行。"));
+        return 1;
+    }
+
+    private static int observerStatus() {
+        if (vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.isRunning()) {
+            message(Component.literal("Dynamic Stage AI Observer 运行中：http://127.0.0.1:"
+                    + vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.port()
+                    + " | " + vibe.liteming.dynamicstage.client.observer.StageObserverRuntime.discoveryPath()));
+        } else {
+            message(Component.literal("Dynamic Stage AI Observer 未启动。使用 /dstage observer start 开启。"));
+        }
         return 1;
     }
 

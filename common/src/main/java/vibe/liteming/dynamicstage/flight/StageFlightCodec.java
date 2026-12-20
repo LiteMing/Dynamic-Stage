@@ -97,6 +97,9 @@ public final class StageFlightCodec {
             throw new IOException("Invalid CMDCam pitch mode");
         }
         boolean distanceBasedTiming = optionalBoolean(scene, "d_timing", false);
+        if (scene.has("anchor_relative")) {
+            optionalBoolean(scene, "anchor_relative", false);
+        }
         optionalObject(scene, "pitch");
         optionalObject(scene, "yaw");
         optionalObject(scene, "pos");
@@ -145,6 +148,12 @@ public final class StageFlightCodec {
         double zoom = requiredDouble(point, "zoom");
         if (zoom <= 0.0D || zoom >= 180.0D) {
             throw new IOException("CMDCam point " + index + " has an invalid zoom");
+        }
+        if (point.has("t") && !point.get("t").isJsonNull()) {
+            double normTime = requiredDouble(point, "t");
+            if (normTime < 0.0D || normTime > 1.0D) {
+                throw new IOException("CMDCam point " + index + " has an invalid normalized time 't'");
+            }
         }
         return new Point(x, y, z);
     }

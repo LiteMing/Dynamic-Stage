@@ -24,6 +24,11 @@ import vibe.liteming.dynamicstage.world.StageWorlds;
 /** Camera-relative translucent grid for the active instance's six virtual walls. */
 public final class StageBoundaryRenderer {
     private static final int GRID_STEP = 4;
+    private static java.util.UUID lastInstanceId;
+    private static double smoothW;
+    private static double smoothD;
+    private static double smoothH;
+    private static long lastFrameNanos;
 
     private StageBoundaryRenderer() {
     }
@@ -34,15 +39,37 @@ public final class StageBoundaryRenderer {
         ClientStageSession.Snapshot session = ClientStageSession.active();
         if (player == null || minecraft.level == null || session == null
                 || !StageWorlds.isStageLevel(minecraft.level)) {
+            lastInstanceId = null;
             return;
         }
 
-        StageBoundary boundary = session.boundary();
+        StageBoundary boundary = vibe.liteming.dynamicstage.client.director.ClientScrubPreview
+                .previewBoundary(session.boundary());
         StageClientConfig.BoundaryDisplay display = StageClientConfig.boundary();
         if (display.opacity() <= 0.0F) {
             return;
         }
-        AABB bounds = boundary.bounds(session.stageOrigin());
+        long nowNanos = System.nanoTime();
+        if (!session.instanceId().equals(lastInstanceId)) {
+            lastInstanceId = session.instanceId();
+            smoothW = boundary.width();
+            smoothD = boundary.depth();
+            smoothH = boundary.height();
+        } else {
+            double dt = Math.max(0.001D, Math.min(0.1D, (nowNanos - lastFrameNanos) * 1.0E-9D));
+            double alpha = 1.0D - Math.exp(-14.0D * dt);
+            smoothW += (boundary.width() - smoothW) * alpha;
+            smoothD += (boundary.depth() - smoothD) * alpha;
+            smoothH += (boundary.height() - smoothH) * alpha;
+            if (Math.abs(boundary.width() - smoothW) < 0.02D) smoothW = boundary.width();
+            if (Math.abs(boundary.depth() - smoothD) < 0.02D) smoothD = boundary.depth();
+            if (Math.abs(boundary.height() - smoothH) < 0.02D) smoothH = boundary.height();
+        }
+        lastFrameNanos = nowNanos;
+        net.minecraft.core.BlockPos origin = session.stageOrigin();
+        AABB bounds = new AABB(
+                origin.getX() - smoothW * 0.5D, origin.getY(), origin.getZ() - smoothD * 0.5D,
+                origin.getX() + smoothW * 0.5D, origin.getY() + smoothH, origin.getZ() + smoothD * 0.5D);
         Vec3 cameraPosition = camera.getPosition();
         int color = display.color(boundary.color());
         int red = color >> 16 & 255;

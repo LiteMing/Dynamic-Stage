@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import vibe.liteming.dynamicstage.director.StageDirectorSpec;
 import vibe.liteming.dynamicstage.flight.StageFlightCodec;
 import vibe.liteming.dynamicstage.stage.StageBoundary;
 import vibe.liteming.dynamicstage.stage.StageClientScene;
@@ -21,7 +22,7 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                             CleanupPolicy cleanupPolicy, InteractionPolicy interactionPolicy,
                             byte[] flightJson, CompoundTag arenaSnapshot, String flightName,
                             BlockPos entryOffset, List<StageStructurePlacement> structures,
-                            boolean boundaryBarrier) {
+                            boolean boundaryBarrier, boolean confineEntities, StageDirectorSpec director) {
     public static final int FORMAT_VERSION = 3;
     private static final int MAX_STRUCTURES = 16;
 
@@ -36,6 +37,7 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                 || entryOffset == null || structures == null) {
             throw new IllegalArgumentException("Stage template contains null state");
         }
+        director = director == null ? StageDirectorSpec.EMPTY : director;
         if (capacity < 1 || capacity > StageSession.MAX_CAPACITY) {
             throw new IllegalArgumentException("Invalid template capacity: " + capacity);
         }
@@ -62,6 +64,30 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                 throw new IllegalArgumentException("Invalid stage template flight", e);
             }
         }
+    }
+
+    public StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodAnchor,
+                         StageBoundary boundary, StageClientScene clientScene, int capacity,
+                         InstanceMode instanceMode, LifecyclePolicy lifecyclePolicy,
+                         CleanupPolicy cleanupPolicy, InteractionPolicy interactionPolicy,
+                         byte[] flightJson, CompoundTag arenaSnapshot, String flightName,
+                         BlockPos entryOffset, List<StageStructurePlacement> structures,
+                         boolean boundaryBarrier, StageDirectorSpec director) {
+        this(id, lodPackId, lodAnchor, boundary, clientScene, capacity, instanceMode, lifecyclePolicy,
+                cleanupPolicy, interactionPolicy, flightJson, arenaSnapshot, flightName,
+                entryOffset, structures, boundaryBarrier, true, director);
+    }
+
+    public StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodAnchor,
+                         StageBoundary boundary, StageClientScene clientScene, int capacity,
+                         InstanceMode instanceMode, LifecyclePolicy lifecyclePolicy,
+                         CleanupPolicy cleanupPolicy, InteractionPolicy interactionPolicy,
+                         byte[] flightJson, CompoundTag arenaSnapshot, String flightName,
+                         BlockPos entryOffset, List<StageStructurePlacement> structures,
+                         boolean boundaryBarrier) {
+        this(id, lodPackId, lodAnchor, boundary, clientScene, capacity, instanceMode, lifecyclePolicy,
+                cleanupPolicy, interactionPolicy, flightJson, arenaSnapshot, flightName,
+                entryOffset, structures, boundaryBarrier, true, StageDirectorSpec.EMPTY);
     }
 
     public StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodAnchor,
@@ -138,6 +164,44 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
         return !arenaSnapshot.isEmpty();
     }
 
+    public boolean hasDirector() {
+        return !director.isEmpty();
+    }
+
+    public StageTemplate withDirector(StageDirectorSpec updated) {
+        return new StageTemplate(id, lodPackId, lodAnchor, boundary, clientScene, capacity,
+                instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flightJson,
+                arenaSnapshot, flightName, entryOffset, structures, boundaryBarrier, confineEntities, updated);
+    }
+
+    public StageTemplate withLodAnchor(BlockPos anchor) {
+        return new StageTemplate(id, lodPackId, anchor, boundary, clientScene, capacity,
+                instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flightJson,
+                arenaSnapshot, flightName, entryOffset, structures, boundaryBarrier, confineEntities, director);
+    }
+
+    public StageTemplate withLodBackdrop(ResourceLocation pack, BlockPos anchor) {
+        StageClientScene updatedScene = clientScene.lodVisible()
+                ? clientScene
+                : clientScene.withLodVisible(true, StageClientScene.Transition.INSTANT, 0, 0L);
+        return new StageTemplate(id, pack, anchor, boundary, updatedScene, capacity,
+                instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flightJson,
+                arenaSnapshot, flightName, entryOffset, structures, boundaryBarrier, confineEntities, director);
+    }
+
+    public StageTemplate withSceneAndAnchor(BlockPos anchor, StageClientScene updatedScene) {
+        return new StageTemplate(id, lodPackId, anchor, boundary, updatedScene, capacity,
+                instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flightJson,
+                arenaSnapshot, flightName, entryOffset, structures, boundaryBarrier, confineEntities, director);
+    }
+
+    public StageTemplate withBoundarySettings(StageBoundary updatedBoundary, boolean updatedBarrier,
+                                              boolean updatedConfine) {
+        return new StageTemplate(id, lodPackId, lodAnchor, updatedBoundary, clientScene, capacity,
+                instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy, flightJson,
+                arenaSnapshot, flightName, entryOffset, structures, updatedBarrier, updatedConfine, director);
+    }
+
     public String flightHash() {
         return hasFlight() ? ContentHash.sha256Hex(flightJson) : "";
     }
@@ -154,19 +218,31 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
     }
 
     public boolean matches(StageSession session) {
-        return id.equals(session.stageId()) && lodPackId.equals(session.lodPackId())
+        boolean base = id.equals(session.stageId()) && lodPackId.equals(session.lodPackId())
                 && lodAnchor.equals(session.lodAnchor()) && boundary.equals(session.boundary())
-                && capacity == session.capacity() && flightHash().equals(session.flightHash())
-                && equivalentScene(clientScene, session.clientScene());
+                && capacity == session.capacity();
+        if (!base) {
+            return false;
+        }
+        if (hasDirector()) {
+            return true;
+        }
+        return flightHash().equals(session.flightHash()) && equivalentScene(clientScene, session.clientScene());
     }
 
     public boolean matches(StageInstance instance) {
-        return id.equals(instance.stageId()) && lodPackId.equals(instance.lodPackId())
+        boolean base = id.equals(instance.stageId()) && lodPackId.equals(instance.lodPackId())
                 && lodAnchor.equals(instance.lodAnchor()) && boundary.equals(instance.boundary())
-                && capacity == instance.capacity() && flightHash().equals(instance.flightHash())
+                && capacity == instance.capacity()
                 && interactionPolicy == instance.interactionPolicy()
-                && instance.persistent() == (lifecyclePolicy == LifecyclePolicy.RETAIN)
-                && equivalentScene(clientScene, instance.clientScene());
+                && instance.persistent() == (lifecyclePolicy == LifecyclePolicy.RETAIN);
+        if (!base) {
+            return false;
+        }
+        if (hasDirector()) {
+            return true;
+        }
+        return flightHash().equals(instance.flightHash()) && equivalentScene(clientScene, instance.clientScene());
     }
 
     private static boolean equivalentScene(StageClientScene expected, StageClientScene actual) {
@@ -212,6 +288,9 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
         if (!boundaryBarrier) {
             tag.putBoolean("BoundaryBarrier", false);
         }
+        if (!confineEntities) {
+            tag.putBoolean("ConfineEntities", false);
+        }
         if (!entryOffset.equals(BlockPos.ZERO)) {
             tag.putLong("EntryOffset", entryOffset.asLong());
         }
@@ -219,6 +298,9 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
             net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
             structures.forEach(placement -> list.add(placement.save()));
             tag.put("Structures", list);
+        }
+        if (hasDirector()) {
+            tag.putString("DirectorJson", director.toJson().toString());
         }
         return tag;
     }
@@ -235,6 +317,10 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                 ? tag.getList("Structures", Tag.TAG_COMPOUND).stream()
                 .map(value -> StageStructurePlacement.load((CompoundTag) value)).toList()
                 : List.of();
+        StageDirectorSpec director = tag.contains("DirectorJson", Tag.TAG_STRING)
+                ? StageDirectorSpec.fromJson(com.google.gson.JsonParser.parseString(
+                        tag.getString("DirectorJson")).getAsJsonObject())
+                : StageDirectorSpec.EMPTY;
         return new StageTemplate(tag.getString("Id"), new ResourceLocation(tag.getString("LodPack")),
                 BlockPos.of(tag.getLong("LodAnchor")), StageBoundary.load(tag.getCompound("Boundary")),
                 StageClientScene.load(tag.getCompound("ClientScene")), tag.getInt("Capacity"),
@@ -245,7 +331,8 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                 tag.contains("FlightName", Tag.TAG_STRING) ? tag.getString("FlightName") : "",
                 format >= 2 && tag.contains("EntryOffset", Tag.TAG_LONG)
                         ? BlockPos.of(tag.getLong("EntryOffset")) : BlockPos.ZERO,
-                structures, !tag.contains("BoundaryBarrier") || tag.getBoolean("BoundaryBarrier"));
+                structures, !tag.contains("BoundaryBarrier") || tag.getBoolean("BoundaryBarrier"),
+                !tag.contains("ConfineEntities") || tag.getBoolean("ConfineEntities"), director);
     }
 
     @Override
@@ -257,14 +344,16 @@ public record StageTemplate(String id, ResourceLocation lodPackId, BlockPos lodA
                 && cleanupPolicy == that.cleanupPolicy && interactionPolicy == that.interactionPolicy
                 && Arrays.equals(flightJson, that.flightJson) && arenaSnapshot.equals(that.arenaSnapshot)
                 && flightName.equals(that.flightName) && entryOffset.equals(that.entryOffset)
-                && structures.equals(that.structures) && boundaryBarrier == that.boundaryBarrier;
+                && structures.equals(that.structures) && boundaryBarrier == that.boundaryBarrier
+                && confineEntities == that.confineEntities
+                && director.equals(that.director);
     }
 
     @Override
     public int hashCode() {
         int result = java.util.Objects.hash(id, lodPackId, lodAnchor, boundary, clientScene,
                 capacity, instanceMode, lifecyclePolicy, cleanupPolicy, interactionPolicy,
-                flightName, entryOffset, structures, boundaryBarrier);
+                flightName, entryOffset, structures, boundaryBarrier, confineEntities, director);
         result = 31 * result + Arrays.hashCode(flightJson);
         return 31 * result + arenaSnapshot.hashCode();
     }

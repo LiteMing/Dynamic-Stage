@@ -2,6 +2,7 @@ package vibe.liteming.dynamicstage.network;
 
 import dev.architectury.networking.NetworkManager;
 import vibe.liteming.dynamicstage.client.StageSkySettings;
+import vibe.liteming.dynamicstage.client.director.ClientDirectorPreview;
 import vibe.liteming.dynamicstage.client.flight.StageFlightController;
 import vibe.liteming.dynamicstage.client.stage.ClientStageSession;
 import vibe.liteming.dynamicstage.client.editor.StageTemplateEditorState;
@@ -79,6 +80,11 @@ public final class DynamicStageClientNetwork {
                 (buf, context) -> {
                     LodDownloadResultPacket packet = LodDownloadResultPacket.decode(buf);
                     context.queue(() -> LodPackDownloadManager.acceptServerResult(packet));
+                });
+        NetworkManager.registerReceiver(NetworkManager.Side.S2C, DynamicStageNetwork.DIRECTOR_STATE,
+                (buf, context) -> {
+                    StageDirectorStatePacket packet = StageDirectorStatePacket.decode(buf);
+                    context.queue(() -> ClientDirectorPreview.accept(packet));
                 });
         registered = true;
     }

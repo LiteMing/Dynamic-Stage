@@ -46,6 +46,8 @@ public final class DynamicStageNetwork {
     public static final net.minecraft.resources.ResourceLocation TRANSITION_ACK = DynamicStage.id("transition_ack");
     public static final net.minecraft.resources.ResourceLocation TRANSITION_CANCEL = DynamicStage.id("transition_cancel");
     public static final net.minecraft.resources.ResourceLocation TRANSITION_ARRIVED = DynamicStage.id("transition_arrived");
+    public static final net.minecraft.resources.ResourceLocation DIRECTOR_STATE = DynamicStage.id("director_state");
+    public static final net.minecraft.resources.ResourceLocation DIRECTOR_ACTION = DynamicStage.id("director_action");
     private static final long LOD_COLLISION_REPORT_INTERVAL_TICKS = 5L;
     private static final Map<UUID, Long> LAST_LOD_COLLISION_REPORT = new ConcurrentHashMap<>();
     private static boolean serverRegistered;
@@ -128,6 +130,14 @@ public final class DynamicStageNetwork {
                 }
             });
         });
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S, DIRECTOR_ACTION, (buf, context) -> {
+            StageDirectorActionPacket packet = StageDirectorActionPacket.decode(buf);
+            context.queue(() -> {
+                if (context.getPlayer() instanceof ServerPlayer player && player.hasPermissions(2)) {
+                    vibe.liteming.dynamicstage.director.StageDirectorEditorService.handleAction(player, packet);
+                }
+            });
+        });
         serverRegistered = true;
     }
 
@@ -177,6 +187,18 @@ public final class DynamicStageNetwork {
 
     public static void sendFlight(ServerPlayer player, StageFlightPacket packet) {
         send(player, packet);
+    }
+
+    public static void sendDirectorState(ServerPlayer player, StageDirectorStatePacket packet) {
+        FriendlyByteBuf buf = buffer();
+        StageDirectorStatePacket.encode(packet, buf);
+        NetworkManager.sendToPlayer(player, DIRECTOR_STATE, buf);
+    }
+
+    public static void sendDirectorAction(StageDirectorActionPacket packet) {
+        FriendlyByteBuf buf = buffer();
+        StageDirectorActionPacket.encode(packet, buf);
+        NetworkManager.sendToServer(DIRECTOR_ACTION, buf);
     }
 
     public static void sendBackdropSwitch(ServerPlayer player, StageBackdropSwitchPacket packet) {

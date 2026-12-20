@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import vibe.liteming.dynamicstage.director.StageDirectorSpec;
 import vibe.liteming.dynamicstage.flight.StageFlightAssets;
 import vibe.liteming.dynamicstage.flight.StageFlightCodec;
 import vibe.liteming.dynamicstage.stage.StageBoundary;
@@ -67,8 +68,13 @@ final class StageTemplateJsonCodec {
         BlockPos entryOffset = blockPos(json.get("entry_offset"), BlockPos.ZERO);
         List<StageStructurePlacement> structures = structures(json.getAsJsonArray("structures"));
         boolean boundaryBarrier = !json.has("boundary_barrier") || json.get("boundary_barrier").getAsBoolean();
+        boolean confineEntities = !json.has("confine_entities") || json.get("confine_entities").getAsBoolean();
+        StageDirectorSpec director = json.has("director") && json.get("director").isJsonObject()
+                ? StageDirectorSpec.fromJson(json.getAsJsonObject("director"))
+                : StageDirectorSpec.EMPTY;
         return new StageTemplate(id, lodPack, anchor, boundary, scene, capacity, instanceMode, lifecycle,
-                cleanup, interaction, flight.json(), arenaSnapshot, flight.name(), entryOffset, structures, boundaryBarrier);
+                cleanup, interaction, flight.json(), arenaSnapshot, flight.name(), entryOffset, structures,
+                boundaryBarrier, confineEntities, director);
     }
 
     static JsonObject write(StageTemplate template, String arenaFile) {
@@ -114,6 +120,9 @@ final class StageTemplateJsonCodec {
         json.addProperty("cleanup", template.cleanupPolicy().name().toLowerCase(Locale.ROOT));
         json.addProperty("interaction", template.interactionPolicy().name().toLowerCase(Locale.ROOT));
         json.addProperty("boundary_barrier", template.boundaryBarrier());
+        if (!template.confineEntities()) {
+            json.addProperty("confine_entities", false);
+        }
         if (template.hasFlight()) {
             if (!template.flightName().isEmpty()) {
                 json.addProperty("flight", template.flightName());
@@ -137,6 +146,9 @@ final class StageTemplateJsonCodec {
                 structures.add(structure);
             });
             json.add("structures", structures);
+        }
+        if (template.hasDirector()) {
+            json.add("director", template.director().toJson());
         }
         return json;
     }

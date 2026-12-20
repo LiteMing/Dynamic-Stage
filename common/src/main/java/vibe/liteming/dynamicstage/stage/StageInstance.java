@@ -20,11 +20,31 @@ public record StageInstance(
         StageClientScene clientScene,
         boolean persistent,
         StageTemplate.InteractionPolicy interactionPolicy,
+        boolean confineEntities,
         String flightHash,
         int flightBytes,
         long flightDurationMillis,
         long flightStartGameTime
 ) {
+    public StageInstance(
+            UUID instanceId,
+            String stageId,
+            ResourceLocation lodPackId,
+            BlockPos lodAnchor,
+            int slot,
+            int capacity,
+            StageBoundary boundary,
+            StageClientScene clientScene,
+            boolean persistent,
+            StageTemplate.InteractionPolicy interactionPolicy,
+            String flightHash,
+            int flightBytes,
+            long flightDurationMillis,
+            long flightStartGameTime
+    ) {
+        this(instanceId, stageId, lodPackId, lodAnchor, slot, capacity, boundary, clientScene,
+                persistent, interactionPolicy, true, flightHash, flightBytes, flightDurationMillis, flightStartGameTime);
+    }
     public StageInstance {
         if (instanceId == null || lodPackId == null || lodAnchor == null || boundary == null
                 || clientScene == null || interactionPolicy == null) {
@@ -97,12 +117,17 @@ public record StageInstance(
 
     public StageInstance withInteractionPolicy(StageTemplate.InteractionPolicy policy) {
         return copy(stageId, lodPackId, lodAnchor, capacity, boundary, clientScene, persistent,
-                policy, flightHash, flightBytes, flightDurationMillis, flightStartGameTime);
+                policy, confineEntities, flightHash, flightBytes, flightDurationMillis, flightStartGameTime);
+    }
+
+    public StageInstance withConfineEntities(boolean value) {
+        return copy(stageId, lodPackId, lodAnchor, capacity, boundary, clientScene, persistent,
+                interactionPolicy, value, flightHash, flightBytes, flightDurationMillis, flightStartGameTime);
     }
 
     public StageInstance withFlight(String hash, int bytes, long durationMillis, long startGameTime) {
         return copy(stageId, lodPackId, lodAnchor, capacity, boundary, clientScene, persistent,
-                interactionPolicy, hash, bytes, durationMillis, startGameTime);
+                interactionPolicy, confineEntities, hash, bytes, durationMillis, startGameTime);
     }
 
     public StageInstance withFlightStart(long startGameTime) {
@@ -124,6 +149,9 @@ public record StageInstance(
         tag.put("ClientScene", clientScene.save());
         tag.putBoolean("Persistent", persistent);
         tag.putString("InteractionPolicy", interactionPolicy.name());
+        if (!confineEntities) {
+            tag.putBoolean("ConfineEntities", false);
+        }
         if (hasFlight()) {
             tag.putString("FlightHash", flightHash);
             tag.putInt("FlightBytes", flightBytes);
@@ -145,6 +173,7 @@ public record StageInstance(
                 tag.getBoolean("Persistent"), tag.contains("InteractionPolicy", Tag.TAG_STRING)
                         ? StageTemplate.InteractionPolicy.valueOf(tag.getString("InteractionPolicy"))
                         : StageTemplate.InteractionPolicy.ADVENTURE,
+                !tag.contains("ConfineEntities") || tag.getBoolean("ConfineEntities"),
                 tag.getString("FlightHash"), tag.getInt("FlightBytes"),
                 tag.getLong("FlightDuration"), tag.contains("FlightStart") ? tag.getLong("FlightStart") : -1L);
     }
@@ -153,7 +182,15 @@ public record StageInstance(
                                StageBoundary newBoundary, StageClientScene scene, boolean newPersistent,
                                StageTemplate.InteractionPolicy newInteractionPolicy,
                                String hash, int bytes, long durationMillis, long startGameTime) {
+        return copy(newStageId, pack, anchor, newCapacity, newBoundary, scene, newPersistent,
+                newInteractionPolicy, confineEntities, hash, bytes, durationMillis, startGameTime);
+    }
+
+    private StageInstance copy(String newStageId, ResourceLocation pack, BlockPos anchor, int newCapacity,
+                               StageBoundary newBoundary, StageClientScene scene, boolean newPersistent,
+                               StageTemplate.InteractionPolicy newInteractionPolicy, boolean newConfineEntities,
+                               String hash, int bytes, long durationMillis, long startGameTime) {
         return new StageInstance(instanceId, newStageId, pack, anchor, slot, newCapacity, newBoundary, scene,
-                newPersistent, newInteractionPolicy, hash, bytes, durationMillis, startGameTime);
+                newPersistent, newInteractionPolicy, newConfineEntities, hash, bytes, durationMillis, startGameTime);
     }
 }
